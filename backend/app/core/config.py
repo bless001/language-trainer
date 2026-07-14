@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     offline_mode: bool = True
     store_raw_audio: bool = False
     enable_telemetry: bool = False
+    database_url: str = "sqlite+aiosqlite:///./data/deutschflow.db"
 
     llm_provider: Literal["llama_cpp", "fake"] = "llama_cpp"
     llm_scheme: Literal["http", "https"] = "http"
@@ -44,6 +45,14 @@ class Settings(BaseSettings):
         value = value.strip()
         if not value:
             raise ValueError("must not be blank")
+        return value
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        value = value.strip()
+        if not value.startswith("sqlite+aiosqlite:///"):
+            raise ValueError("DATABASE_URL must use sqlite+aiosqlite for the local MVP")
         return value
 
     @field_validator("llm_base_url")

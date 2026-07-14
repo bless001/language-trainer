@@ -1,8 +1,11 @@
-.PHONY: setup models-check dev dev-backend dev-frontend test lint typecheck e2e docker-up docker-down offline-smoke-test
+.PHONY: setup migrate models-check dev dev-backend dev-frontend test lint typecheck e2e docker-up docker-down offline-smoke-test
 
 setup:
 	cd backend && uv sync --all-groups
 	cd frontend && npm install
+
+migrate:
+	cd backend && uv run alembic upgrade head
 
 models-check:
 	cd backend && uv run python ../scripts/verify_models.py
@@ -39,4 +42,3 @@ docker-down:
 
 offline-smoke-test:
 	cd backend && uv run python ../scripts/smoke_test.py
-

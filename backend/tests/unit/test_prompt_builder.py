@@ -14,6 +14,7 @@ def test_prompt_includes_level_mode_and_learner_message() -> None:
     assert messages[0]["role"] == "system"
     assert "patient German language tutor" in messages[0]["content"]
     assert '"cefr_level": "B1"' in messages[1]["content"]
+    assert '"correction_intensity": "balanced"' in messages[1]["content"]
     assert "Why is it mit meinem Freund?" in messages[1]["content"]
     assert "spoken_reply" in messages[1]["content"]
 

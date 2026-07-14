@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
 import { useConversationStore } from "../stores/conversationStore";
-import type { TutorResponse } from "../types/tutor";
+import type { ConversationSession, LearnerSettings, TutorResponse } from "../types/tutor";
 
 const tutorResponse: TutorResponse = {
   spoken_reply: "Auf Deutsch sagt man: Ich wohne seit zwei Jahren hier.",
@@ -22,6 +22,50 @@ const tutorResponse: TutorResponse = {
   vocabulary: [{ term: "seit", meaning: "since or for" }],
   follow_up_question: "Möchtest du den Satz wiederholen?",
 };
+
+const learnerSettings: LearnerSettings = {
+  id: "local-learner",
+  native_language: "en",
+  target_language: "de",
+  cefr_level: "A2",
+  preferred_explanation_language: "en",
+  preferred_speaking_rate: 0.92,
+  correction_intensity: "balanced",
+  interests: [],
+  created_at: "2026-07-14T10:00:00Z",
+  updated_at: "2026-07-14T10:00:00Z",
+};
+
+const conversationSession: ConversationSession = {
+  id: "session-123",
+  mode: "how_do_i_say",
+  scenario: null,
+  started_at: "2026-07-14T10:00:00Z",
+  ended_at: null,
+};
+
+function successfulFetchMock() {
+  return vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    let payload: object = tutorResponse;
+    let status = 200;
+    if (path === "/api/v1/settings") {
+      payload =
+        init?.method === "PATCH"
+          ? { ...learnerSettings, ...JSON.parse(init.body as string) }
+          : learnerSettings;
+    } else if (path === "/api/v1/sessions") {
+      payload = conversationSession;
+      status = 201;
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify(payload), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  });
+}
 
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
@@ -41,6 +85,7 @@ describe("App", () => {
       cefrLevel: "A2",
       status: "idle",
       learnerMessage: "",
+      sessionId: null,
       response: null,
       error: null,
     });
@@ -52,12 +97,7 @@ describe("App", () => {
 
   it("submits the selected mode and renders structured tutor sections", async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify(tutorResponse), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+    const fetchMock = successfulFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     renderApp();
 
@@ -74,12 +114,45 @@ describe("App", () => {
     expect(screen.getByText("Examples")).toBeInTheDocument();
     expect(screen.getByText("Vocabulary")).toBeInTheDocument();
 
-    const submitted = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as {
+    const tutorCall = fetchMock.mock.calls.find(
+      ([path]) => path === "/api/v1/tutor/respond",
+    );
+    const submitted = JSON.parse(tutorCall?.[1]?.body as string) as {
       mode: string;
       cefr_level: string;
+      session_id: string;
     };
     expect(submitted.mode).toBe("how_do_i_say");
     expect(submitted.cefr_level).toBe("B1");
+    expect(submitted.session_id).toBe("session-123");
+    expect(screen.getByText("Conversation history is saved locally")).toBeInTheDocument();
+  });
+
+  it("loads and persists learner settings", async () => {
+    const user = userEvent.setup();
+    const fetchMock = successfulFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp();
+
+    await screen.findByText("Saved locally");
+    const level = screen.getByLabelText("Default level");
+    await user.selectOptions(level, "B2");
+    await user.selectOptions(screen.getByLabelText("Correction style"), "strict");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+
+    const patchCall = fetchMock.mock.calls.find(
+      ([path, init]) => path === "/api/v1/settings" && init?.method === "PATCH",
+    );
+    expect(patchCall).toBeDefined();
+    expect(JSON.parse(patchCall?.[1]?.body as string)).toMatchObject({
+      cefr_level: "B2",
+      correction_intensity: "strict",
+      preferred_speaking_rate: 0.92,
+    });
+    expect(await screen.findByRole("button", { name: "B2" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("shows a recoverable local-service error", async () => {
@@ -90,10 +163,8 @@ describe("App", () => {
     await user.type(screen.getByLabelText("What would you like to practise?"), "Hallo");
     await user.click(screen.getByRole("button", { name: "Ask tutor" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The local tutor service could not be reached",
-    );
+    expect(await screen.findByText("The tutor is not available yet.")).toBeInTheDocument();
+    expect(screen.getAllByText(/The local tutor service could not be reached/)).toHaveLength(2);
     expect(screen.getByLabelText("What would you like to practise?")).not.toBeDisabled();
   });
 });
-

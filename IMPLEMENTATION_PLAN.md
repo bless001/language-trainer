@@ -16,9 +16,10 @@ Status key:
 - [x] Convert the specification into an ordered implementation plan.
 - [x] Confirm the repository layout, package managers, LLM development URL, and speech-inference targets.
 - [x] Implement Milestone 1: repository and text vertical slice.
-- [ ] Begin Milestone 2: persistence and learner settings.
+- [x] Implement Milestone 2: persistence and learner settings.
+- [ ] Begin Milestone 3: speech input.
 
-Repository audit on 2026-07-14: the repository contains only `README_DEUTSCHFLOW_LOCAL.md`; no application code, tests, configuration, or model files are present yet.
+Current repository status on 2026-07-14: Milestones 1 and 2 are implemented and verified. The local text tutor, structured model adapter, SQLite persistence, learner settings, sessions, turns, migrations, and their automated tests are present. Speech features begin in Milestone 3.
 
 ## Decisions before implementation
 
@@ -94,19 +95,42 @@ Incomplete or deferred:
 
 Goal: text conversations and preferences survive an application restart.
 
-- [ ] Add async SQLite, SQLAlchemy 2, and Alembic.
-- [ ] Create learner-profile, conversation-session, conversation-turn, mistake-pattern, and vocabulary models.
-- [ ] Add an initial migration and migration tests.
-- [ ] Implement repositories and transaction boundaries.
-- [ ] Seed one local learner profile with the specified defaults.
-- [ ] Implement session and turn REST endpoints.
-- [ ] Implement settings read/update endpoints with validation.
-- [ ] Add settings UI for CEFR level, correction intensity, speaking rate, and related preferences.
-- [ ] Persist text turns and structured tutor payloads without raw audio.
-- [ ] Add repository, API, and UI persistence tests.
-- [ ] Verify settings and conversations survive a restart.
+- [x] Add async SQLite, SQLAlchemy 2, and Alembic.
+- [x] Create learner-profile, conversation-session, conversation-turn, mistake-pattern, and vocabulary models.
+- [x] Add an initial migration and migration tests.
+- [x] Implement repositories and transaction boundaries.
+- [x] Seed one local learner profile with the specified defaults.
+- [x] Implement session and turn REST endpoints.
+- [x] Implement settings read/update endpoints with validation.
+- [x] Add settings UI for CEFR level, correction intensity, speaking rate, and related preferences.
+- [x] Persist text turns and structured tutor payloads without raw audio.
+- [x] Add repository, API, and UI persistence tests.
+- [x] Verify settings and conversations survive a restart.
 
-Milestone 2 completion gate: persistence and learner settings work end to end and migrations are reproducible.
+Milestone 2 completion gate: **Passed on 2026-07-14.** Persistence and learner settings work end to end and migrations are reproducible.
+
+### Milestone 2 execution record
+
+Completed and verified:
+
+- Added async SQLite access with SQLAlchemy 2 repositories and transaction boundaries.
+- Added Alembic startup migration handling plus reproducible upgrade/downgrade coverage.
+- Added all five specified persistence models and a seeded single-user learner profile.
+- Added validated settings, session, and turn endpoints.
+- Added persistent CEFR level, correction intensity, speaking rate, and learner-profile UI controls.
+- Text requests now create sessions, persist learner/tutor turns, and store validated display payloads without raw audio.
+- Saved correction preferences and up to ten recent database turns are included in tutor prompts.
+- Docker now persists the SQLite data directory across container restarts.
+- Backend formatting, linting, strict typing, and all 22 tests pass.
+- Frontend linting, strict typing, all 3 UI tests, and the production build pass.
+- Base and CPU Docker Compose configurations parse successfully.
+- A process-level restart retained settings, the session, and both conversation turns.
+
+Incomplete or deferred:
+
+- No Milestone 2 feature remains incomplete.
+- Speech input, speech output, conversational polish, and learning memory remain pending in Milestones 3-6.
+- The upstream FastAPI test client emits a deprecation warning about its current HTTP test transport; it does not affect runtime or test results.
 
 ## Milestone 3: Speech input
 

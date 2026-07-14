@@ -58,8 +58,10 @@ class RecentTurn(StrictModel):
 
 class TutorRequest(StrictModel):
     message: str = Field(min_length=1, max_length=8000)
+    session_id: str | None = Field(default=None, max_length=36)
     mode: TutorMode = "ask_tutor"
     cefr_level: TutorLevel = "A2"
     scenario: str | None = Field(default=None, max_length=200)
     preferred_explanation_language: Literal["en", "de"] = "en"
+    correction_intensity: Literal["gentle", "balanced", "strict"] = "balanced"
     recent_turns: list[RecentTurn] = Field(default_factory=list, max_length=50)

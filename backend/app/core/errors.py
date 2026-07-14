@@ -15,3 +15,8 @@ class LlmUnavailableError(DeutschFlowError):
 class LlmInvalidResponseError(DeutschFlowError):
     code = "LLM_INVALID_RESPONSE"
     user_message = "The tutor response could not be understood. Please try again."
+
+
+class DatabaseFailedError(DeutschFlowError):
+    code = "DATABASE_FAILED"
+    user_message = "The local learning history could not be saved. Please try again."

@@ -1,8 +1,15 @@
-import { useMutation } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useState } from "react";
 
+import { SettingsPanel } from "./components/SettingsPanel";
 import { TutorResponseCard } from "./components/TutorResponseCard";
-import { requestTutor, TutorApiError } from "./lib/api";
+import {
+  createSession,
+  getLearnerSettings,
+  requestTutor,
+  TutorApiError,
+  updateLearnerSettings,
+} from "./lib/api";
 import { useConversationStore } from "./stores/conversationStore";
 import type { CefrLevel, TutorMode } from "./types/tutor";
 
@@ -18,22 +25,53 @@ const levels: CefrLevel[] = ["A1", "A2", "B1", "B2"];
 
 export default function App() {
   const [message, setMessage] = useState("");
+  const queryClient = useQueryClient();
   const {
     mode,
     cefrLevel,
     status,
     learnerMessage,
+    sessionId,
     response,
     error,
     setMode,
     setCefrLevel,
+    setSessionId,
     startRequest,
     finishRequest,
     failRequest,
   } = useConversationStore();
 
+  const settingsQuery = useQuery({
+    queryKey: ["learner-settings"],
+    queryFn: getLearnerSettings,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (settingsQuery.data) setCefrLevel(settingsQuery.data.cefr_level);
+  }, [settingsQuery.data, setCefrLevel]);
+
+  const settingsMutation = useMutation({
+    mutationFn: updateLearnerSettings,
+    onSuccess: (settings) => {
+      queryClient.setQueryData(["learner-settings"], settings);
+      setCefrLevel(settings.cefr_level);
+    },
+  });
+
+  const settingsError = settingsQuery.error ?? settingsMutation.error;
+
   const mutation = useMutation({
-    mutationFn: requestTutor,
+    mutationFn: async (payload: Parameters<typeof requestTutor>[0]) => {
+      let activeSessionId = sessionId;
+      if (!activeSessionId) {
+        const session = await createSession(payload.mode);
+        activeSessionId = session.id;
+        setSessionId(activeSessionId);
+      }
+      return requestTutor({ ...payload, session_id: activeSessionId });
+    },
     onSuccess: finishRequest,
     onError: (cause: Error) => {
       const message =
@@ -73,7 +111,7 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <p className="eyebrow">Milestone 1 · Text tutor</p>
+        <p className="eyebrow">Milestone 2 · Text tutor with local memory</p>
         <h2>Learn the German you actually want to use.</h2>
         <p>
           Ask in English or German. Your request stays with the backend and local model server
@@ -119,6 +157,14 @@ export default function App() {
             <strong>Local mode</strong>
             <p>Your conversations stay on your device and configured local network.</p>
           </div>
+
+          <SettingsPanel
+            settings={settingsQuery.data}
+            loading={settingsQuery.isLoading}
+            saving={settingsMutation.isPending}
+            error={settingsError instanceof Error ? settingsError.message : null}
+            onSave={(changes) => settingsMutation.mutate(changes)}
+          />
         </aside>
 
         <div className="conversation-column">
@@ -134,7 +180,11 @@ export default function App() {
             />
             <div className="composer-footer">
               <p role="status" aria-live="polite">
-                {status === "thinking" ? "The local tutor is thinking…" : "Ready for your question"}
+                {status === "thinking"
+                  ? "The local tutor is thinking…"
+                  : sessionId
+                    ? "Conversation history is saved locally"
+                    : "Ready for your question"}
               </p>
               <button type="submit" disabled={!message.trim() || mutation.isPending}>
                 {mutation.isPending ? "Thinking…" : "Ask tutor"}
@@ -162,4 +212,3 @@ export default function App() {
     </main>
   );
 }
-

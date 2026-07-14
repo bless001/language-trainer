@@ -9,6 +9,7 @@ export type CefrLevel = "A1" | "A2" | "B1" | "B2";
 
 export interface TutorRequest {
   message: string;
+  session_id?: string;
   mode: TutorMode;
   cefr_level: CefrLevel;
   scenario?: string;
@@ -46,3 +47,33 @@ export interface ApiErrorPayload {
   message?: string;
 }
 
+export type CorrectionIntensity = "gentle" | "balanced" | "strict";
+
+export interface LearnerSettings {
+  id: string;
+  native_language: string;
+  target_language: string;
+  cefr_level: CefrLevel;
+  preferred_explanation_language: "en" | "de";
+  preferred_speaking_rate: number;
+  correction_intensity: CorrectionIntensity;
+  interests: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LearnerSettingsPatch {
+  cefr_level?: CefrLevel;
+  preferred_explanation_language?: "en" | "de";
+  preferred_speaking_rate?: number;
+  correction_intensity?: CorrectionIntensity;
+  interests?: string[];
+}
+
+export interface ConversationSession {
+  id: string;
+  mode: TutorMode;
+  scenario: string | null;
+  started_at: string;
+  ended_at: string | null;
+}

@@ -19,6 +19,7 @@ def build_messages(request: TutorRequest) -> list[ChatMessage]:
         "cefr_level": request.cefr_level,
         "scenario": request.scenario,
         "preferred_explanation_language": request.preferred_explanation_language,
+        "correction_intensity": request.correction_intensity,
         "learner_message": request.message,
     }
     schema = TutorResponse.model_json_schema()

@@ -224,6 +224,76 @@ select {
   line-height: 1.5;
 }
 
+.settings-panel {
+  display: grid;
+  gap: 9px;
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid rgba(23, 51, 45, 0.12);
+}
+
+.settings-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.settings-heading h2 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.35rem;
+  font-weight: 500;
+}
+
+.settings-heading span {
+  color: #638073;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.settings-panel label {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: #354841;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.settings-panel input[type="range"] {
+  width: 100%;
+  accent-color: #174f40;
+}
+
+.settings-panel output {
+  color: #68756f;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-panel > button {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #174f40;
+  border-radius: 10px;
+  color: #174f40;
+  background: transparent;
+  font-weight: 800;
+}
+
+.settings-panel > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.settings-panel .settings-error {
+  margin: 4px 0 0;
+  color: #8a3923;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
 .conversation-column {
   display: grid;
   gap: 16px;
@@ -408,4 +478,3 @@ textarea {
     flex-direction: column;
   }
 }
-
