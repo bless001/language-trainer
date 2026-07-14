@@ -395,6 +395,15 @@ select {
   font-weight: 800;
 }
 
+.audio-button {
+  padding: 9px 13px;
+  border: 1px solid #174f40;
+  border-radius: 10px;
+  color: #174f40;
+  background: #eef6f1;
+  font-weight: 800;
+}
+
 .speech-help {
   min-height: 1.25em;
   margin: 14px 0 0;

@@ -18,8 +18,9 @@ Status key:
 - [x] Implement Milestone 1: repository and text vertical slice.
 - [x] Implement Milestone 2: persistence and learner settings.
 - [x] Implement Milestone 3: speech input.
+- [x] Implement Milestone 4: speech output.
 
-Current repository status on 2026-07-14: Milestones 1 through 3 are implemented and verified. The local tutor supports persistent typed and browser-microphone turns, binary PCM WebSocket streaming, configurable VAD/ASR providers, final transcripts, and structured text responses. Speech output begins in Milestone 4.
+Current repository status on 2026-07-14: Milestones 1 through 4 are implemented and verified. Milestone 5 conversational polish is next.
 
 ## Decisions before implementation
 
@@ -172,26 +173,51 @@ Incomplete or deferred:
 
 - No Milestone 3 implementation item remains incomplete.
 - A live microphone plus real Faster-Whisper quality/latency trial remains environment validation: it requires a downloaded local model directory and browser microphone permission. Deterministic browser and server integration flows passed without storing or transmitting real audio.
-- Speech output, playback, barge-in polish, and learning memory remain pending in Milestones 4-6.
+- Barge-in polish and learning memory remain pending in Milestones 5-6.
 - The upstream FastAPI test client still emits its non-failing HTTP transport deprecation warning.
 
 ## Milestone 4: Speech output
 
 Goal: the complete speech-in, speech-out loop works locally.
 
-- [ ] Define the TTS provider interface and implement the Piper adapter.
-- [ ] Add explicit model download and integrity-verification utilities; do not download during normal startup.
-- [ ] Validate configured Piper model and voice configuration files during readiness checks.
-- [ ] Select only appropriate German tutor text for synthesis.
-- [ ] Split long speech into sentence-sized chunks.
-- [ ] Stream or return audio with `audio_start`, binary frames, and `audio_end` ordering.
-- [ ] Implement playback as soon as audio is available.
-- [ ] Add replay, stop, and speaking-rate controls.
-- [ ] Keep generated audio temporary and delete it according to retention settings.
-- [ ] Add fake TTS tests and opt-in real-model integration tests.
-- [ ] Verify German characters, punctuation, cancellation, and temporary-file cleanup.
+- [x] Define the TTS provider interface and implement the Piper adapter.
+- [x] Add explicit model download and integrity-verification utilities; do not download during normal startup.
+- [x] Validate configured Piper model and voice configuration files during readiness checks.
+- [x] Select only appropriate German tutor text for synthesis.
+- [x] Split long speech into sentence-sized chunks.
+- [x] Stream or return audio with `audio_start`, binary frames, and `audio_end` ordering.
+- [x] Implement playback as soon as audio is available.
+- [x] Add replay, stop, and speaking-rate controls.
+- [x] Keep generated audio temporary and delete it according to retention settings.
+- [x] Add fake TTS tests and opt-in real-model integration tests.
+- [x] Verify German characters, punctuation, cancellation, and temporary-file cleanup.
 
-Milestone 4 completion gate: German tutor speech plays, stops, replays, and respects the learner's speaking rate.
+Milestone 4 completion gate: **Passed on 2026-07-14.** German tutor audio plays sentence by sentence, stops, replays from memory, and uses the learner's configured speaking rate.
+
+### Milestone 4 execution record
+
+Completed and verified:
+
+- Added a stable TTS interface, deterministic in-memory fake provider, and lazy local Piper adapter with configurable CPU/CUDA execution.
+- Added an explicit Piper voice downloader that requires voice-license confirmation, plus model/config JSON and optional SHA-256 integrity checks. Normal startup never downloads a voice.
+- Readiness now reports missing Piper dependencies, voice files, invalid JSON, and checksum mismatches.
+- Only the German spoken reply and optional follow-up are selected; English explanations and translations are excluded. German punctuation and characters such as `ä`, `ö`, `ü`, and `ß` remain intact.
+- Tutor speech is split into sentence-sized WAV chunks and sent in atomic `audio_start` → binary frame(s) → `audio_end` groups.
+- The browser starts each available sentence immediately, queues later sentences, retains only the latest reply in memory for Replay, and revokes playback object URLs on Stop, replacement, or teardown.
+- Stop cancels pending backend synthesis. The learner's persisted 0.6×–1.4× speaking rate is sent with every speech turn.
+- Added fake TTS unit/integration coverage and an opt-in real-Piper test gated by `RUN_PIPER_INTEGRATION=1`.
+- Backend formatting, linting, strict typing, and all 38 default tests pass; the opt-in real-model test is skipped when no downloaded voice is configured.
+- Frontend linting, strict typing, all 9 tests, and the production build pass.
+- Base and CPU Docker Compose configurations parse successfully.
+- A local in-app browser render verified the speech-output controls, saved rate, privacy text, layout, and an error-free console.
+
+Incomplete or deferred:
+
+- No Milestone 4 implementation item remains incomplete.
+- A real Piper voice quality/latency trial remains environment validation because the licensed voice model has not been downloaded into this workspace. The explicit download/check command and opt-in integration test are documented.
+- A live microphone-to-real-ASR-to-real-Piper hardware loop remains a manual environment check requiring local model files and browser microphone permission.
+- Immediate barge-in while the learner begins a new utterance is scheduled for Milestone 5; Milestone 4 Stop cancellation is implemented.
+- The upstream FastAPI test client still emits its non-failing HTTP transport deprecation warning.
 
 ## Milestone 5: Conversational polish
 

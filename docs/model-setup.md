@@ -14,7 +14,7 @@ Install the optional local speech runtime explicitly:
 make setup-speech
 ```
 
-This installs Faster-Whisper 1.x and Silero VAD 6.x from the locked Python environment. Ordinary `make setup` remains lightweight and does not install speech inference packages.
+This installs Faster-Whisper 1.x, Silero VAD 6.x, and Piper 1.x from the locked Python environment. Ordinary `make setup` remains lightweight and does not install speech inference packages.
 
 ## Faster-Whisper model
 
@@ -64,9 +64,40 @@ VAD_PROVIDER=fake
 ASR_PROVIDER=fake
 ```
 
+## Piper German voice
+
+Piper requires a matching `.onnx` model and `.onnx.json` voice configuration. Normal application startup never downloads either file. First review the selected voice model card and its voice-specific license. Then run the explicit helper from the repository root:
+
+```text
+make models-download
+```
+
+The helper requires explicit confirmation flags, delegates to Piper's official voice downloader, and prints SHA-256 values for both downloaded files. Copy those values into the local environment and verify the configuration:
+
+```env
+TTS_PROVIDER=piper
+TTS_MODEL_PATH=./models/piper/de_DE-thorsten-high.onnx
+TTS_CONFIG_PATH=./models/piper/de_DE-thorsten-high.onnx.json
+TTS_MODEL_SHA256=<64 hexadecimal characters>
+TTS_CONFIG_SHA256=<64 hexadecimal characters>
+TTS_USE_CUDA=false
+```
+
+Run `make models-check` before startup. Piper remains unavailable in `/api/v1/readiness` when its package, model, valid JSON configuration, or configured checksum is missing. Set `TTS_USE_CUDA=true` only when the installed Piper/ONNX Runtime build and local CUDA runtime support it; CPU remains the default.
+
+To exercise the downloaded voice outside the normal fake-provider suite:
+
+```text
+cd backend
+$env:RUN_PIPER_INTEGRATION="1"
+uv run --extra speech pytest -m real_model tests/integration/test_piper_real_model.py
+```
+
+Generated WAV data is held in memory. The backend discards each sentence buffer after WebSocket delivery, and the browser retains only the latest reply for Replay until a new reply or page teardown. No generated speech file is placed in the database or filesystem.
+
 ## Licenses and integrity
 
 - Faster-Whisper and Silero VAD are MIT-licensed; preserve their notices when distributing them.
 - Whisper model weights may have their own model-card terms. Record the exact source, revision, license, and checksum for the selected model.
 - Keep model files out of Git. Verify downloaded files against checksums from the selected trusted source before use.
-- Piper and voice-specific license setup remains part of Milestone 4.
+- Piper's engine and each selected voice can have different licenses. Preserve the engine notice and the selected voice model-card terms when distributing them.

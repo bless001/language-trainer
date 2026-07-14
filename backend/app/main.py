@@ -24,6 +24,9 @@ from app.providers.asr.faster_whisper import FasterWhisperAsrProvider
 from app.providers.llm.base import TutorModel
 from app.providers.llm.fake import FakeTutorModel
 from app.providers.llm.llama_cpp import LlamaCppTutorModel
+from app.providers.tts.base import TtsProvider
+from app.providers.tts.fake import FakeTtsProvider
+from app.providers.tts.piper import PiperTtsProvider
 from app.providers.vad.base import VadProvider
 from app.providers.vad.fake import FakeVadProvider
 from app.providers.vad.silero import SileroVadProvider
@@ -37,6 +40,7 @@ def create_app(
     tutor_model: TutorModel | None = None,
     asr_provider: AsrProvider | None = None,
     vad_provider: VadProvider | None = None,
+    tts_provider: TtsProvider | None = None,
 ) -> FastAPI:
     active_settings = settings or get_settings()
     configure_logging(active_settings.log_level)
@@ -56,14 +60,20 @@ def create_app(
         if active_settings.vad_provider == "fake" or active_settings.app_env == "test"
         else SileroVadProvider()
     )
+    active_tts = tts_provider or (
+        FakeTtsProvider()
+        if active_settings.tts_provider == "fake" or active_settings.app_env == "test"
+        else PiperTtsProvider(active_settings)
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         await initialize_database(engine, session_factory, active_settings.database_url)
-        llm_readiness, asr_readiness, vad_readiness = await asyncio.gather(
+        llm_readiness, asr_readiness, vad_readiness, tts_readiness = await asyncio.gather(
             active_model.check_readiness(),
             active_asr.check_readiness(),
             active_vad.check_readiness(),
+            active_tts.check_readiness(),
         )
         application.state.startup_llm_ready = llm_readiness.ready
         if not llm_readiness.ready:
@@ -72,8 +82,12 @@ def create_app(
             logger.warning("startup_component_unavailable component=asr")
         if not vad_readiness.ready:
             logger.warning("startup_component_unavailable component=vad")
+        if not tts_readiness.ready:
+            logger.warning("startup_component_unavailable component=tts")
         yield
-        await asyncio.gather(active_model.close(), active_asr.close(), active_vad.close())
+        await asyncio.gather(
+            active_model.close(), active_asr.close(), active_vad.close(), active_tts.close()
+        )
         await engine.dispose()
 
     application = FastAPI(
@@ -90,6 +104,7 @@ def create_app(
     application.state.session_factory = session_factory
     application.state.asr_provider = active_asr
     application.state.vad_provider = active_vad
+    application.state.tts_provider = active_tts
     application.state.conversation_service = ConversationService(
         application.state.orchestrator, session_factory
     )

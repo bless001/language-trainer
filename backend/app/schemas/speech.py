@@ -30,6 +30,7 @@ class UpdateSession(SpeechMessage):
     mode: TutorMode
     scenario: str | None = Field(default=None, max_length=200)
     cefr_level: TutorLevel
+    speaking_rate: float = Field(default=0.92, ge=0.6, le=1.4)
 
 
 class StateEvent(SpeechMessage):
@@ -57,6 +58,19 @@ class TutorResponseEvent(SpeechMessage):
     type: Literal["tutor_response"] = "tutor_response"
     turn_id: str
     payload: TutorResponse
+
+
+class AudioStartEvent(SpeechMessage):
+    type: Literal["audio_start"] = "audio_start"
+    content_type: Literal["audio/wav"] = "audio/wav"
+    sample_rate: int = Field(gt=0)
+    chunk_index: int = Field(ge=0)
+    is_last: bool
+
+
+class AudioEndEvent(SpeechMessage):
+    type: Literal["audio_end"] = "audio_end"
+    chunk_index: int = Field(ge=0)
 
 
 class ErrorEvent(SpeechMessage):

@@ -13,9 +13,12 @@ from app.core.errors import DeutschFlowError
 from app.db.session import SessionFactory
 from app.domain.tutor_response import TutorLevel, TutorMode, TutorRequest
 from app.providers.asr.base import AsrProvider
+from app.providers.tts.base import TtsProvider
 from app.providers.vad.base import VadProvider
 from app.repositories.conversation import ConversationRepository
 from app.schemas.speech import (
+    AudioEndEvent,
+    AudioStartEvent,
     ErrorEvent,
     StartUtterance,
     StateEvent,
@@ -29,6 +32,7 @@ from app.services.speech_input import (
     UtteranceBuffer,
     UtteranceTooLongError,
 )
+from app.services.tts_text import select_german_tts_text, split_tts_sentences
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["conversation"])
@@ -39,11 +43,28 @@ class SessionOptions:
     mode: TutorMode
     scenario: str | None
     cefr_level: TutorLevel = "A2"
+    speaking_rate: float = 0.92
 
 
 async def _send(websocket: WebSocket, event: Any, lock: asyncio.Lock) -> None:
     async with lock:
         await websocket.send_json(event.model_dump(mode="json"))
+
+
+async def _send_audio(
+    websocket: WebSocket,
+    lock: asyncio.Lock,
+    start: AudioStartEvent,
+    audio: bytes,
+    chunk_size: int,
+) -> None:
+    async with lock:
+        await websocket.send_json(start.model_dump(mode="json"))
+        for offset in range(0, len(audio), chunk_size):
+            await websocket.send_bytes(audio[offset : offset + chunk_size])
+        await websocket.send_json(
+            AudioEndEvent(chunk_index=start.chunk_index).model_dump(mode="json")
+        )
 
 
 async def _send_error(
@@ -66,6 +87,7 @@ async def _process_utterance(
     session_id: str,
     settings: Settings,
     asr_provider: AsrProvider,
+    tts_provider: TtsProvider,
     conversation_service: ConversationService,
 ) -> None:
     try:
@@ -130,6 +152,42 @@ async def _process_utterance(
             ),
             lock,
         )
+        sentences = split_tts_sentences(select_german_tts_text(result.response))
+        if not sentences:
+            await _send(websocket, StateEvent(state="idle"), lock)
+            return
+        await _send(websocket, StateEvent(state="synthesizing"), lock)
+        try:
+            for index, sentence in enumerate(sentences):
+                audio = await asyncio.wait_for(
+                    tts_provider.synthesize(sentence, options.speaking_rate),
+                    timeout=settings.tts_timeout_seconds,
+                )
+                if index == 0:
+                    await _send(websocket, StateEvent(state="speaking"), lock)
+                audio_start = AudioStartEvent(
+                    sample_rate=audio.sample_rate,
+                    chunk_index=index,
+                    is_last=index == len(sentences) - 1,
+                )
+                await _send_audio(
+                    websocket,
+                    lock,
+                    audio_start,
+                    audio.data,
+                    settings.tts_binary_chunk_size,
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("tts_synthesis_failed")
+            await _send_error(
+                websocket,
+                lock,
+                "TTS_FAILED",
+                "The German reply is ready, but its audio could not be generated.",
+            )
+            return
         await _send(websocket, StateEvent(state="idle"), lock)
     except asyncio.CancelledError:
         raise
@@ -164,9 +222,12 @@ async def conversation(websocket: WebSocket, session_id: str) -> None:
     settings: Settings = websocket.app.state.settings
     asr_provider: AsrProvider = websocket.app.state.asr_provider
     vad_provider: VadProvider = websocket.app.state.vad_provider
+    tts_provider: TtsProvider = websocket.app.state.tts_provider
     conversation_service: ConversationService = websocket.app.state.conversation_service
     options = SessionOptions(
-        mode=cast(TutorMode, stored_session.mode), scenario=stored_session.scenario
+        mode=cast(TutorMode, stored_session.mode),
+        scenario=stored_session.scenario,
+        speaking_rate=settings.tts_speaking_rate,
     )
     send_lock = asyncio.Lock()
     utterance: UtteranceBuffer | None = None
@@ -240,6 +301,7 @@ async def conversation(websocket: WebSocket, session_id: str) -> None:
                             session_id,
                             settings,
                             asr_provider,
+                            tts_provider,
                             conversation_service,
                         )
                     )
@@ -293,6 +355,7 @@ async def conversation(websocket: WebSocket, session_id: str) -> None:
                             session_id,
                             settings,
                             asr_provider,
+                            tts_provider,
                             conversation_service,
                         )
                     )
@@ -305,7 +368,12 @@ async def conversation(websocket: WebSocket, session_id: str) -> None:
                     await _send(websocket, StateEvent(state="idle"), send_lock)
                 elif event_type == "update_session":
                     update = UpdateSession.model_validate(payload)
-                    options = SessionOptions(update.mode, update.scenario, update.cefr_level)
+                    options = SessionOptions(
+                        update.mode,
+                        update.scenario,
+                        update.cefr_level,
+                        update.speaking_rate,
+                    )
                 else:
                     await _send_error(
                         websocket,

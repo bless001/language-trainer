@@ -69,6 +69,22 @@ class MockWebSocket extends EventTarget {
   emit(event: SpeechServerEvent): void {
     this.onmessage?.({ data: JSON.stringify(event) } as MessageEvent);
   }
+
+  emitBinary(data: ArrayBuffer): void {
+    this.onmessage?.({ data } as MessageEvent);
+  }
+}
+
+class MockPlaybackAudio {
+  static instances: MockPlaybackAudio[] = [];
+  onended: (() => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  play = vi.fn().mockResolvedValue(undefined);
+  pause = vi.fn();
+
+  constructor(public readonly src: string) {
+    MockPlaybackAudio.instances.push(this);
+  }
 }
 
 class MockAudioNode {
@@ -113,6 +129,7 @@ function renderApp() {
 describe("speech controls", () => {
   beforeEach(() => {
     MockWebSocket.instances = [];
+    MockPlaybackAudio.instances = [];
     useConversationStore.setState({
       mode: "conversation",
       cefrLevel: "A2",
@@ -125,6 +142,12 @@ describe("speech controls", () => {
     vi.stubGlobal("WebSocket", MockWebSocket);
     vi.stubGlobal("AudioContext", MockAudioContext);
     vi.stubGlobal("AudioWorkletNode", MockAudioWorkletNode);
+    vi.stubGlobal("Audio", MockPlaybackAudio);
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:local-audio"),
+      revokeObjectURL: vi.fn(),
+    });
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
       value: {
@@ -207,5 +230,59 @@ describe("speech controls", () => {
       await screen.findByText(/Microphone access was denied/),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("What would you like to practise?")).toBeEnabled();
+  });
+
+  it("plays streamed WAV audio, offers replay, and sends the saved speaking rate", async () => {
+    renderApp();
+    const button = screen.getByRole("button", { name: "Hold to speak" });
+    Object.defineProperty(button, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(button, { pointerId: 1 });
+
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    const socket = MockWebSocket.instances[0];
+    await waitFor(() =>
+      expect(
+        socket?.sent.some((item) =>
+          String(item).includes('"speaking_rate":0.92'),
+        ),
+      ).toBe(true),
+    );
+
+    act(() => {
+      socket?.emit({ type: "tutor_response", turn_id: "turn-1", payload: response });
+      socket?.emit({ type: "state", state: "synthesizing" });
+      socket?.emit({
+        type: "audio_start",
+        content_type: "audio/wav",
+        sample_rate: 16000,
+        chunk_index: 0,
+        is_last: true,
+      });
+      socket?.emitBinary(new Uint8Array([82, 73, 70, 70]).buffer);
+      socket?.emit({ type: "audio_end", chunk_index: 0 });
+      socket?.emit({ type: "state", state: "idle" });
+    });
+
+    await waitFor(() => expect(MockPlaybackAudio.instances).toHaveLength(1));
+    expect(MockPlaybackAudio.instances[0]?.play).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+    await waitFor(() => expect(MockPlaybackAudio.instances).toHaveLength(2));
+    act(() => MockPlaybackAudio.instances[1]?.onended?.());
+  });
+
+  it("stops synthesis and asks the backend to cancel the response", async () => {
+    renderApp();
+    const button = screen.getByRole("button", { name: "Hold to speak" });
+    Object.defineProperty(button, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(button, { pointerId: 1 });
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    const socket = MockWebSocket.instances[0];
+
+    act(() => socket?.emit({ type: "state", state: "synthesizing" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+
+    expect(
+      socket?.sent.some((item) => String(item).includes("cancel_response")),
+    ).toBe(true);
   });
 });

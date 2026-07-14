@@ -17,6 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 speech = [
   "faster-whisper>=1.2.1,<2",
+  "piper-tts>=1.4.2,<2",
   "silero-vad>=6.2.1,<7",
 ]
 
@@ -35,6 +36,7 @@ package = false
 asyncio_mode = "auto"
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = ["real_model: opt-in test requiring a downloaded local model"]
 
 [tool.ruff]
 target-version = "py312"

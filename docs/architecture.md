@@ -25,3 +25,13 @@ Microphone -> AudioWorklet -> 16 kHz mono PCM16 -> WebSocket
 ```
 
 Faster-Whisper loads lazily on the first utterance and uses `local_files_only` in offline mode. Silero loads from its installed local package. Provider readiness reports missing dependencies or model files; it never triggers a download. CPU and CUDA ASR execution use the same provider interface and are selected through environment settings.
+
+Milestone 4 extends that path with sentence-framed local speech output:
+
+```text
+validated TutorResponse -> German TTS text selection -> sentence chunks
+                        -> TtsProvider (Piper or fake) -> in-memory WAV
+                        -> WebSocket audio frames -> browser playback queue
+```
+
+Piper loads a configured local voice lazily and supports CPU or CUDA through `TTS_USE_CUDA`. Its model and JSON configuration are checked during readiness; optional SHA-256 values make integrity checks reproducible. The backend writes no generated audio files. The browser plays each sentence as soon as it arrives and keeps only the latest reply in memory for replay.

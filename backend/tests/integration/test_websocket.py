@@ -12,6 +12,8 @@ from app.providers.asr.base import AsrProvider, TranscriptionResult
 from app.providers.asr.fake import FakeAsrProvider
 from app.providers.llm.base import ProviderReadiness
 from app.providers.llm.fake import FakeTutorModel
+from app.providers.tts.base import SynthesizedAudio, TtsProvider
+from app.providers.tts.fake import FakeTtsProvider
 from app.providers.vad.fake import FakeVadProvider
 from tests.fixtures.audio import pcm16_silence, pcm16_sine
 
@@ -33,12 +35,14 @@ def speech_socket(
     *,
     active_settings: Settings | None = None,
     asr: AsrProvider | None = None,
+    tts: TtsProvider | None = None,
 ) -> Iterator[tuple[TestClient, WebSocketTestSession, str]]:
     app = create_app(
         active_settings or settings(),
         FakeTutorModel(),
         asr or FakeAsrProvider(),
         FakeVadProvider(),
+        tts or FakeTtsProvider(),
     )
     with TestClient(app) as client:
         created = client.post("/api/v1/sessions", json={"mode": "conversation"})
@@ -63,6 +67,19 @@ def start(websocket: WebSocketTestSession, language_hint: str | None = None) -> 
     )
 
 
+def expect_audio_reply(websocket: WebSocketTestSession, sentence_count: int = 3) -> None:
+    assert event(websocket)["state"] == "synthesizing"
+    assert event(websocket)["state"] == "speaking"
+    for index in range(sentence_count):
+        audio_start = event(websocket)
+        assert audio_start["type"] == "audio_start"
+        assert audio_start["content_type"] == "audio/wav"
+        assert audio_start["chunk_index"] == index
+        assert websocket.receive_bytes().startswith(b"RIFF")
+        assert event(websocket) == {"type": "audio_end", "chunk_index": index}
+    assert event(websocket)["state"] == "idle"
+
+
 def test_push_to_talk_orders_transcript_tutor_response_and_persists_language() -> None:
     with speech_socket() as (client, websocket, session_id):
         assert event(websocket) == {"type": "state", "state": "idle"}
@@ -72,6 +89,7 @@ def test_push_to_talk_orders_transcript_tutor_response_and_persists_language() -
                 "mode": "conversation",
                 "scenario": "doctor",
                 "cefr_level": "B1",
+                "speaking_rate": 1.15,
             }
         )
         start(websocket, "de")
@@ -91,7 +109,7 @@ def test_push_to_talk_orders_transcript_tutor_response_and_persists_language() -
         payload = response["payload"]
         assert isinstance(payload, dict)
         assert payload["german"] == "Ich wohne seit zwei Jahren hier."
-        assert event(websocket)["state"] == "idle"
+        expect_audio_reply(websocket)
 
         turns = client.get(f"/api/v1/sessions/{session_id}/turns").json()
         assert turns[0]["input_language"] == "de"
@@ -126,7 +144,7 @@ def test_vad_automatically_completes_after_speech_and_silence() -> None:
         assert event(websocket)["type"] == "transcript_final"
         assert event(websocket)["state"] == "thinking"
         assert event(websocket)["type"] == "tutor_response"
-        assert event(websocket)["state"] == "idle"
+        expect_audio_reply(websocket)
 
 
 def test_listening_timeout_returns_to_idle() -> None:
@@ -150,6 +168,16 @@ class SlowAsrProvider(AsrProvider):
         _ = (audio, sample_rate, language_hint)
         await asyncio.sleep(10)
         return TranscriptionResult(text="too late", language="en")
+
+    async def check_readiness(self) -> ProviderReadiness:
+        return ProviderReadiness(ready=True)
+
+
+class SlowTtsProvider(TtsProvider):
+    async def synthesize(self, text: str, speaking_rate: float) -> SynthesizedAudio:
+        _ = (text, speaking_rate)
+        await asyncio.sleep(10)
+        return SynthesizedAudio(b"RIFF", "audio/wav", 16_000)
 
     async def check_readiness(self) -> ProviderReadiness:
         return ProviderReadiness(ready=True)
@@ -181,3 +209,47 @@ def test_asr_timeout_returns_a_recoverable_error() -> None:
         assert event(websocket)["state"] == "error"
         assert event(websocket)["code"] == "ASR_FAILED"
         assert event(websocket)["state"] == "idle"
+
+
+def test_cancel_response_interrupts_active_synthesis() -> None:
+    with speech_socket(tts=SlowTtsProvider()) as (_, websocket, _session_id):
+        event(websocket)
+        start(websocket)
+        event(websocket)
+        websocket.send_bytes(pcm16_sine(64))
+        websocket.send_json({"type": "end_utterance"})
+        assert event(websocket)["state"] == "transcribing"
+        assert event(websocket)["type"] == "transcript_final"
+        assert event(websocket)["state"] == "thinking"
+        assert event(websocket)["type"] == "tutor_response"
+        assert event(websocket)["state"] == "synthesizing"
+        websocket.send_json({"type": "cancel_response"})
+        assert event(websocket)["state"] == "cancelled"
+        assert event(websocket)["state"] == "idle"
+
+
+def test_speaking_rate_and_german_text_are_sent_to_tts() -> None:
+    tts = FakeTtsProvider()
+    with speech_socket(tts=tts) as (_, websocket, _session_id):
+        event(websocket)
+        websocket.send_json(
+            {
+                "type": "update_session",
+                "mode": "conversation",
+                "scenario": None,
+                "cefr_level": "A2",
+                "speaking_rate": 0.75,
+            }
+        )
+        start(websocket)
+        event(websocket)
+        websocket.send_bytes(pcm16_sine(64))
+        websocket.send_json({"type": "end_utterance"})
+        for _ in range(4):
+            event(websocket)
+        expect_audio_reply(websocket)
+    assert tts.requests == [
+        ("Gern.", 0.75),
+        ("Auf Deutsch sagt man: Ich wohne seit zwei Jahren hier.", 0.75),
+        ("Möchtest du den Satz selbst wiederholen?", 0.75),
+    ]

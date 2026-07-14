@@ -8,6 +8,8 @@ type ConversationStatus =
   | "listening"
   | "transcribing"
   | "thinking"
+  | "synthesizing"
+  | "speaking"
   | "cancelled"
   | "error";
 

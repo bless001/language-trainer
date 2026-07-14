@@ -5,6 +5,8 @@ export type SpeechState =
   | "listening"
   | "transcribing"
   | "thinking"
+  | "synthesizing"
+  | "speaking"
   | "cancelled"
   | "error";
 
@@ -17,4 +19,12 @@ export type SpeechServerEvent =
       language_probability: number | null;
     }
   | { type: "tutor_response"; turn_id: string; payload: TutorResponse }
+  | {
+      type: "audio_start";
+      content_type: "audio/wav";
+      sample_rate: number;
+      chunk_index: number;
+      is_last: boolean;
+    }
+  | { type: "audio_end"; chunk_index: number }
   | { type: "error"; code: string; message: string; recoverable: boolean };

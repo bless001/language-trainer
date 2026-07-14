@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     offline_mode: bool = True
     store_raw_audio: bool = False
+    audio_retention_minutes: int = Field(default=0, ge=0, le=1440)
     enable_telemetry: bool = False
     database_url: str = "sqlite+aiosqlite:///./data/deutschflow.db"
 
@@ -51,9 +52,27 @@ class Settings(BaseSettings):
     vad_max_utterance_seconds: float = Field(default=45, gt=0, le=120)
     audio_idle_timeout_seconds: float = Field(default=15, gt=0, le=120)
 
+    tts_provider: Literal["piper", "fake"] = "piper"
+    tts_model_path: str = "./models/piper/de_DE-thorsten-high.onnx"
+    tts_config_path: str = "./models/piper/de_DE-thorsten-high.onnx.json"
+    tts_language: Literal["de-DE"] = "de-DE"
+    tts_speaking_rate: float = Field(default=0.92, ge=0.6, le=1.4)
+    tts_use_cuda: bool = False
+    tts_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    tts_model_sha256: str = ""
+    tts_config_sha256: str = ""
+    tts_binary_chunk_size: int = Field(default=65_536, ge=4096, le=1_048_576)
+
     frontend_origin: str = "http://localhost:5173"
 
-    @field_validator("llm_host", "llm_model_name", "asr_model", "asr_compute_type")
+    @field_validator(
+        "llm_host",
+        "llm_model_name",
+        "asr_model",
+        "asr_compute_type",
+        "tts_model_path",
+        "tts_config_path",
+    )
     @classmethod
     def must_not_be_blank(cls, value: str) -> str:
         value = value.strip()
@@ -101,6 +120,14 @@ class Settings(BaseSettings):
         if unsupported:
             raise ValueError("ASR_ALLOWED_LANGUAGES currently supports only en and de")
         return ",".join(dict.fromkeys(languages))
+
+    @field_validator("tts_model_sha256", "tts_config_sha256")
+    @classmethod
+    def validate_sha256(cls, value: str) -> str:
+        digest = value.strip().lower()
+        if digest and (len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest)):
+            raise ValueError("model checksums must be 64 hexadecimal SHA-256 characters")
+        return digest
 
 
 @lru_cache

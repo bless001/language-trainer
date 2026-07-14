@@ -112,7 +112,7 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <p className="eyebrow">Milestone 3 · Local speech input</p>
+        <p className="eyebrow">Milestone 4 · Local speech conversation</p>
         <h2>Learn the German you actually want to use.</h2>
         <p>
           Ask in English or German. Your request stays with the backend and local model server
@@ -169,7 +169,7 @@ export default function App() {
         </aside>
 
         <div className="conversation-column">
-          <SpeechControls />
+          <SpeechControls speakingRate={settingsQuery.data?.preferred_speaking_rate} />
           <form className="composer" onSubmit={submit}>
             <label htmlFor="message">What would you like to practise?</label>
             <textarea

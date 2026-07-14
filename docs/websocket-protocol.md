@@ -17,6 +17,11 @@ server  state(transcribing)
 server  transcript_final
 server  state(thinking)
 server  tutor_response
+server  state(synthesizing)
+server  state(speaking)
+server  audio_start
+server  binary WAV frames
+server  audio_end
 server  state(idle)
 ```
 
@@ -39,10 +44,10 @@ Binary PCM frames follow. `end_utterance` explicitly finishes push-to-talk:
 Session options apply to subsequent tutor generation:
 
 ```json
-{"type":"update_session","mode":"conversation","scenario":"doctor","cefr_level":"B1"}
+{"type":"update_session","mode":"conversation","scenario":"doctor","cefr_level":"B1","speaking_rate":0.92}
 ```
 
-`cancel_response` cancels active transcription or tutor generation and produces `state: cancelled`, then `state: idle`:
+`cancel_response` cancels active transcription, tutor generation, or TTS delivery and produces `state: cancelled`, then `state: idle`:
 
 ```json
 {"type":"cancel_response"}
@@ -50,7 +55,7 @@ Session options apply to subsequent tutor generation:
 
 ## Server events
 
-State values implemented in Milestone 3 are `idle`, `listening`, `transcribing`, `thinking`, `cancelled`, and `error`. The protocol reserves `synthesizing` and `speaking` for Milestone 4.
+State values are `idle`, `listening`, `transcribing`, `thinking`, `synthesizing`, `speaking`, `cancelled`, and `error`.
 
 ```json
 {"type":"transcript_final","text":"Wie kann ich einen Termin machen?","language":"de","language_probability":0.98}
@@ -62,19 +67,34 @@ State values implemented in Milestone 3 are `idle`, `listening`, `transcribing`,
 {"type":"tutor_response","turn_id":"uuid","payload":{"spoken_reply":"...","german":"..."}}
 ```
 
+Only German `spoken_reply` and an optional German follow-up question are selected for speech. English explanations, labels, URLs, and example translations are never sent to TTS. The selected text is split at sentence punctuation. Each synthesized sentence is framed independently so playback can start before later sentences finish:
+
+```json
+{"type":"audio_start","content_type":"audio/wav","sample_rate":22050,"chunk_index":0,"is_last":false}
+```
+
+One or more binary WAV frames follow, then:
+
+```json
+{"type":"audio_end","chunk_index":0}
+```
+
+Clients must concatenate only the binary frames between the matching `audio_start` and `audio_end`. `chunk_index` is zero-based and `is_last` identifies the final sentence. The browser may cache the latest completed reply in memory for Replay, but must revoke object URLs and clear queued audio on Stop, a new reply, or teardown.
+
 Errors are preceded by `state: error` and followed by `state: idle`, so the connection can normally be reused:
 
 ```json
 {"type":"error","code":"NO_SPEECH_DETECTED","message":"I could not understand the audio. Please try again.","recoverable":true}
 ```
 
-Current speech error codes are `INVALID_EVENT`, `AUDIO_FORMAT_UNSUPPORTED`, `RESPONSE_IN_PROGRESS`, `UTTERANCE_TOO_LONG`, `NO_SPEECH_DETECTED`, and `ASR_FAILED`.
+Current speech error codes are `INVALID_EVENT`, `AUDIO_FORMAT_UNSUPPORTED`, `RESPONSE_IN_PROGRESS`, `UTTERANCE_TOO_LONG`, `NO_SPEECH_DETECTED`, `ASR_FAILED`, and `TTS_FAILED`.
 
 ## Limits and timeouts
 
 - `VAD_MAX_UTTERANCE_SECONDS` limits buffered audio; exceeding it returns `UTTERANCE_TOO_LONG` and discards the buffer.
 - `AUDIO_IDLE_TIMEOUT_SECONDS` limits the pause between binary frames while listening. A timeout returns `NO_SPEECH_DETECTED`.
 - `ASR_TIMEOUT_SECONDS` bounds transcription. A timeout returns `ASR_FAILED`.
+- `TTS_TIMEOUT_SECONDS` bounds each synthesized sentence. A timeout returns `TTS_FAILED` while preserving the displayed tutor text.
 - Audio sent before `start_utterance`, odd-length PCM frames, or unsupported start metadata returns `AUDIO_FORMAT_UNSUPPORTED`.
 
 ## Disconnects and reconnection

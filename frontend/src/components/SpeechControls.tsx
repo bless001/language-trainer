@@ -7,6 +7,10 @@ import type { SpeechServerEvent } from "../types/speech";
 
 type LanguageHint = "" | "en" | "de";
 
+interface SpeechControlsProps {
+  speakingRate?: number;
+}
+
 function websocketUrl(sessionId: string): string {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
   return `${scheme}://${window.location.host}/api/v1/conversation/${sessionId}`;
@@ -22,7 +26,7 @@ function microphoneMessage(error: unknown): string {
   return "The microphone could not start. Check the selected input device and try again.";
 }
 
-export function SpeechControls() {
+export function SpeechControls({ speakingRate = 0.92 }: SpeechControlsProps) {
   const {
     mode,
     cefrLevel,
@@ -37,13 +41,21 @@ export function SpeechControls() {
   } = useConversationStore();
   const [level, setLevel] = useState(0);
   const [languageHint, setLanguageHint] = useState<LanguageHint>("");
+  const [audioError, setAudioError] = useState<string | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const pendingStopRef = useRef(false);
   const serverErrorRef = useRef(false);
+  const incomingAudioRef = useRef<ArrayBuffer[]>([]);
+  const incomingTypeRef = useRef("audio/wav");
+  const playbackQueueRef = useRef<Blob[]>([]);
+  const replayAudioRef = useRef<Blob[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const serverFinishedRef = useRef(false);
 
-  const stopAudio = useCallback(async () => {
+  const stopCapture = useCallback(async () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (contextRef.current && contextRef.current.state !== "closed") {
@@ -59,12 +71,73 @@ export function SpeechControls() {
     socketRef.current = null;
   }, []);
 
+  const releaseCurrentAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+  }, []);
+
+  const playNext = useCallback(
+    function playNextQueuedAudio() {
+      if (audioRef.current) return;
+      const next = playbackQueueRef.current.shift();
+      if (!next) {
+        if (serverFinishedRef.current) {
+          setStatus("idle");
+          closeSocket();
+        }
+        return;
+      }
+      const url = URL.createObjectURL(next);
+      const audio = new Audio(url);
+      audioUrlRef.current = url;
+      audioRef.current = audio;
+      setStatus("speaking");
+      audio.onended = () => {
+        audioRef.current = null;
+        URL.revokeObjectURL(url);
+        if (audioUrlRef.current === url) audioUrlRef.current = null;
+        playNextQueuedAudio();
+      };
+      audio.onerror = () => {
+        releaseCurrentAudio();
+        playbackQueueRef.current = [];
+        setAudioError("The German audio could not be played. You can still read the reply.");
+        setStatus("error");
+        closeSocket();
+      };
+      void audio.play().catch(() => audio.onerror?.(new Event("error")));
+    },
+    [closeSocket, releaseCurrentAudio, setStatus],
+  );
+
+  const stopPlayback = useCallback(
+    (cancelServer: boolean) => {
+      releaseCurrentAudio();
+      playbackQueueRef.current = [];
+      incomingAudioRef.current = [];
+      if (cancelServer && socketRef.current?.readyState === WebSocket.OPEN) {
+        socketRef.current.send(JSON.stringify({ type: "cancel_response" }));
+      }
+      setStatus("idle");
+    },
+    [releaseCurrentAudio, setStatus],
+  );
+
   useEffect(
     () => () => {
-      void stopAudio();
+      void stopCapture();
+      releaseCurrentAudio();
       closeSocket();
     },
-    [closeSocket, stopAudio],
+    [closeSocket, releaseCurrentAudio, stopCapture],
   );
 
   useEffect(() => {
@@ -72,18 +145,26 @@ export function SpeechControls() {
     if (!devices?.addEventListener) return;
     const handleDeviceChange = () => {
       if (!streamRef.current) return;
-      void stopAudio();
+      void stopCapture();
       closeSocket();
       failRequest("The microphone changed or disconnected. Select an input and try again.");
     };
     devices.addEventListener("devicechange", handleDeviceChange);
     return () => devices.removeEventListener("devicechange", handleDeviceChange);
-  }, [closeSocket, failRequest, stopAudio]);
+  }, [closeSocket, failRequest, stopCapture]);
 
   const handleServerEvent = useCallback(
     (event: SpeechServerEvent) => {
       if (event.type === "state") {
-        if (event.state === "transcribing") void stopAudio();
+        if (event.state === "transcribing") void stopCapture();
+        if (event.state === "idle" && replayAudioRef.current.length > 0) {
+          serverFinishedRef.current = true;
+          if (!audioRef.current && playbackQueueRef.current.length === 0) {
+            setStatus("idle");
+            closeSocket();
+          }
+          return;
+        }
         if (event.state !== "idle" || !serverErrorRef.current) setStatus(event.state);
         return;
       }
@@ -94,14 +175,40 @@ export function SpeechControls() {
       if (event.type === "tutor_response") {
         serverErrorRef.current = false;
         finishRequest(event.payload);
-        closeSocket();
+        return;
+      }
+      if (event.type === "audio_start") {
+        incomingAudioRef.current = [];
+        incomingTypeRef.current = event.content_type;
+        return;
+      }
+      if (event.type === "audio_end") {
+        const audio = new Blob(incomingAudioRef.current, { type: incomingTypeRef.current });
+        incomingAudioRef.current = [];
+        replayAudioRef.current.push(audio);
+        playbackQueueRef.current.push(audio);
+        playNext();
         return;
       }
       serverErrorRef.current = true;
-      void stopAudio();
-      failRequest(event.message);
+      void stopCapture();
+      if (event.code === "TTS_FAILED") {
+        setAudioError(event.message);
+        setStatus("error");
+        closeSocket();
+      } else {
+        failRequest(event.message);
+      }
     },
-    [closeSocket, failRequest, finishRequest, setStatus, setTranscript, stopAudio],
+    [
+      closeSocket,
+      failRequest,
+      finishRequest,
+      playNext,
+      setStatus,
+      setTranscript,
+      stopCapture,
+    ],
   );
 
   const begin = useCallback(async () => {
@@ -115,6 +222,10 @@ export function SpeechControls() {
       );
       return;
     }
+    stopPlayback(true);
+    replayAudioRef.current = [];
+    serverFinishedRef.current = false;
+    setAudioError(null);
     startSpeech();
     serverErrorRef.current = false;
     pendingStopRef.current = false;
@@ -148,20 +259,25 @@ export function SpeechControls() {
       socket.binaryType = "arraybuffer";
       socketRef.current = socket;
       socket.onmessage = (message) => {
-        if (typeof message.data !== "string") return;
-        handleServerEvent(JSON.parse(message.data) as SpeechServerEvent);
+        if (typeof message.data === "string") {
+          handleServerEvent(JSON.parse(message.data) as SpeechServerEvent);
+        } else if (message.data instanceof ArrayBuffer) {
+          incomingAudioRef.current.push(message.data);
+        }
       };
       socket.onerror = () => {
-        void stopAudio();
+        void stopCapture();
         failRequest("The speech connection was interrupted. Please try again.");
       };
       socket.onclose = (closeEvent) => {
         if (closeEvent.code !== 1000 && !serverErrorRef.current) {
-          void stopAudio();
+          void stopCapture();
           failRequest("The speech connection closed. Press the microphone to reconnect.");
         }
       };
-      worklet.port.onmessage = (message: MessageEvent<{ type: string; value?: number; buffer?: ArrayBuffer }>) => {
+      worklet.port.onmessage = (
+        message: MessageEvent<{ type: string; value?: number; buffer?: ArrayBuffer }>,
+      ) => {
         if (message.data.type === "level") setLevel(message.data.value ?? 0);
         if (
           message.data.type === "audio" &&
@@ -185,6 +301,7 @@ export function SpeechControls() {
           mode,
           scenario: null,
           cefr_level: cefrLevel,
+          speaking_rate: speakingRate,
         }),
       );
       socket.send(
@@ -198,10 +315,10 @@ export function SpeechControls() {
       );
       if (pendingStopRef.current) {
         socket.send(JSON.stringify({ type: "end_utterance" }));
-        await stopAudio();
+        await stopCapture();
       }
     } catch (error) {
-      await stopAudio();
+      await stopCapture();
       closeSocket();
       failRequest(microphoneMessage(error));
     }
@@ -214,8 +331,10 @@ export function SpeechControls() {
     mode,
     sessionId,
     setSessionId,
+    speakingRate,
     startSpeech,
-    stopAudio,
+    stopCapture,
+    stopPlayback,
   ]);
 
   const end = useCallback(() => {
@@ -223,26 +342,34 @@ export function SpeechControls() {
     const socket = socketRef.current;
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "end_utterance" }));
-      void stopAudio();
+      void stopCapture();
     }
-  }, [stopAudio]);
+  }, [stopCapture]);
 
-  const cancel = useCallback(() => {
-    const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "cancel_response" }));
-    }
-    void stopAudio();
-  }, [stopAudio]);
+  const replay = useCallback(() => {
+    if (replayAudioRef.current.length === 0) return;
+    releaseCurrentAudio();
+    playbackQueueRef.current = [...replayAudioRef.current];
+    serverFinishedRef.current = true;
+    setAudioError(null);
+    playNext();
+  }, [playNext, releaseCurrentAudio]);
 
-  const busy = ["connecting", "listening", "transcribing", "thinking"].includes(status);
+  const busy = [
+    "connecting",
+    "listening",
+    "transcribing",
+    "thinking",
+    "synthesizing",
+    "speaking",
+  ].includes(status);
 
   return (
-    <section className="speech-controls" aria-label="Speech input">
+    <section className="speech-controls" aria-label="Speech conversation">
       <div className="speech-heading">
         <div>
           <p className="eyebrow">Speak locally</p>
-          <h2>Hold, speak, release.</h2>
+          <h2>Hold, speak, listen.</h2>
         </div>
         <label>
           Language hint
@@ -282,19 +409,29 @@ export function SpeechControls() {
         <div className="level-meter" aria-label={`Microphone level ${Math.round(level * 100)}%`}>
           <span style={{ transform: `scaleX(${level})` }} />
         </div>
-        {(status === "transcribing" || status === "thinking") && (
-          <button type="button" className="cancel-button" onClick={cancel}>
-            Cancel
+        {replayAudioRef.current.length > 0 && (
+          <button type="button" className="audio-button" onClick={replay}>
+            Replay
+          </button>
+        )}
+        {busy && status !== "listening" && (
+          <button type="button" className="cancel-button" onClick={() => stopPlayback(true)}>
+            Stop
           </button>
         )}
       </div>
       <p className="speech-help" role="status" aria-live="polite">
         {status === "connecting" && "Connecting to the local speech service…"}
-        {status === "listening" && "Speak now. A natural pause can finish the turn automatically."}
+        {status === "listening" && "Speak now. Release the button when you finish."}
         {status === "transcribing" && "Turning your speech into text locally…"}
         {status === "thinking" && "The local tutor is thinking…"}
-        {(status === "idle" || status === "error" || status === "cancelled") &&
-          "Your audio is streamed to your local backend and is not saved."}
+        {status === "synthesizing" && "Preparing the German voice locally…"}
+        {status === "speaking" &&
+          `Playing the German reply at ${speakingRate.toFixed(2)}× speed.`}
+        {audioError}
+        {(status === "idle" || status === "cancelled") &&
+          !audioError &&
+          "Speech audio is processed locally and kept only in memory."}
       </p>
     </section>
   );
