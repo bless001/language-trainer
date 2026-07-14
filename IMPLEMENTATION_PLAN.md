@@ -17,9 +17,9 @@ Status key:
 - [x] Confirm the repository layout, package managers, LLM development URL, and speech-inference targets.
 - [x] Implement Milestone 1: repository and text vertical slice.
 - [x] Implement Milestone 2: persistence and learner settings.
-- [ ] Begin Milestone 3: speech input.
+- [x] Implement Milestone 3: speech input.
 
-Current repository status on 2026-07-14: Milestones 1 and 2 are implemented and verified. The local text tutor, structured model adapter, SQLite persistence, learner settings, sessions, turns, migrations, and their automated tests are present. Speech features begin in Milestone 3.
+Current repository status on 2026-07-14: Milestones 1 through 3 are implemented and verified. The local tutor supports persistent typed and browser-microphone turns, binary PCM WebSocket streaming, configurable VAD/ASR providers, final transcripts, and structured text responses. Speech output begins in Milestone 4.
 
 ## Decisions before implementation
 
@@ -136,21 +136,44 @@ Incomplete or deferred:
 
 Goal: a learner can speak English or German and receive a text tutor response.
 
-- [ ] Document the WebSocket event ordering, errors, cancellation, timeout, and reconnection behavior.
-- [ ] Implement `WS /api/v1/conversation/{session_id}` with JSON control frames and binary audio frames.
-- [ ] Implement browser microphone permission and device error handling.
-- [ ] Implement AudioWorklet capture and resampling to 16 kHz mono PCM16.
-- [ ] Add input-level display and push-to-talk controls.
-- [ ] Define and implement the VAD provider interface and Silero adapter.
-- [ ] Define and implement the ASR provider interface and Faster-Whisper adapter.
-- [ ] Preserve the learner's spoken language and support optional language hints.
-- [ ] Implement utterance limits, no-speech handling, final transcript events, and state transitions.
-- [ ] Add fake VAD and ASR providers for deterministic tests.
-- [ ] Add licensed or synthetic audio fixtures.
-- [ ] Test audio conversion, VAD transitions, ASR metadata, timeouts, and WebSocket ordering.
-- [ ] Verify push-to-talk and automatic end-of-speech flows.
+- [x] Document the WebSocket event ordering, errors, cancellation, timeout, and reconnection behavior.
+- [x] Implement `WS /api/v1/conversation/{session_id}` with JSON control frames and binary audio frames.
+- [x] Implement browser microphone permission and device error handling.
+- [x] Implement AudioWorklet capture and resampling to 16 kHz mono PCM16.
+- [x] Add input-level display and push-to-talk controls.
+- [x] Define and implement the VAD provider interface and Silero adapter.
+- [x] Define and implement the ASR provider interface and Faster-Whisper adapter.
+- [x] Preserve the learner's spoken language and support optional language hints.
+- [x] Implement utterance limits, no-speech handling, final transcript events, and state transitions.
+- [x] Add fake VAD and ASR providers for deterministic tests.
+- [x] Add licensed or synthetic audio fixtures.
+- [x] Test audio conversion, VAD transitions, ASR metadata, timeouts, and WebSocket ordering.
+- [x] Verify push-to-talk and automatic end-of-speech flows.
 
-Milestone 3 completion gate: browser speech produces a displayed transcript and structured text tutor response.
+Milestone 3 completion gate: **Passed on 2026-07-14.** Browser speech produces a displayed transcript and structured text tutor response through the shared persisted conversation service.
+
+### Milestone 3 execution record
+
+Completed and verified:
+
+- Added the documented JSON-control/binary-PCM WebSocket protocol with explicit ordering, timeout, cancellation, error, and reconnection behavior.
+- Added in-memory utterance buffering, configurable speech/silence thresholds, automatic end-of-speech, push-to-talk completion, maximum duration, and idle/ASR timeouts.
+- Added stable VAD and ASR interfaces, deterministic fake providers, a package-local Silero adapter, and an offline-safe lazy Faster-Whisper adapter.
+- Faster-Whisper supports `cuda`, `cpu`, or `auto` devices through configuration and never downloads a model during normal startup.
+- Added 16 kHz mono PCM16 AudioWorklet capture, a chunk-safe resampler, input-level display, language hints, microphone permission/device errors, cancellation, and reconnect-on-retry behavior.
+- Speech turns preserve detected input language and ASR latency in SQLite while raw audio remains unpersisted.
+- Added synthetic sine/silence fixtures and coverage for PCM conversion, VAD transitions, metadata, no-speech, utterance limits, timeouts, cancellation, event ordering, push-to-talk, automatic completion, and rendered speech responses.
+- Backend formatting, linting, strict typing, and all 31 tests pass.
+- Frontend linting, strict typing, all 7 tests, and the production build pass; the AudioWorklet is emitted as a separate local compiled asset.
+- Base and CPU Docker Compose configurations parse successfully, and the backend image installs the locked optional speech runtime.
+- A local in-app browser render verified the speech controls, language selector, level meter, privacy text, responsive layout, and an error-free console.
+
+Incomplete or deferred:
+
+- No Milestone 3 implementation item remains incomplete.
+- A live microphone plus real Faster-Whisper quality/latency trial remains environment validation: it requires a downloaded local model directory and browser microphone permission. Deterministic browser and server integration flows passed without storing or transmitting real audio.
+- Speech output, playback, barge-in polish, and learning memory remain pending in Milestones 4-6.
+- The upstream FastAPI test client still emits its non-failing HTTP transport deprecation warning.
 
 ## Milestone 4: Speech output
 

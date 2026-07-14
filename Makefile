@@ -1,8 +1,11 @@
-.PHONY: setup migrate models-check dev dev-backend dev-frontend test lint typecheck e2e docker-up docker-down offline-smoke-test
+.PHONY: setup setup-speech migrate models-check dev dev-backend dev-frontend test lint typecheck e2e docker-up docker-down offline-smoke-test
 
 setup:
 	cd backend && uv sync --all-groups
 	cd frontend && npm install
+
+setup-speech:
+	cd backend && uv sync --extra speech --all-groups
 
 migrate:
 	cd backend && uv run alembic upgrade head

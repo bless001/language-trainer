@@ -44,6 +44,9 @@ class ConversationRepository:
         request: TutorRequest,
         response: TutorResponse,
         llm_latency_ms: int,
+        *,
+        input_language: str = "unknown",
+        asr_latency_ms: int | None = None,
     ) -> tuple[ConversationTurnModel, ConversationTurnModel]:
         current_sequence = await self.session.scalar(
             select(func.max(ConversationTurnModel.sequence_number)).where(
@@ -54,8 +57,9 @@ class ConversationRepository:
             session_id=session_id,
             sequence_number=(current_sequence or 0) + 1,
             speaker="learner",
-            input_language="unknown",
+            input_language=input_language,
             transcript=request.message,
+            latency_asr_ms=asr_latency_ms,
         )
         payload: dict[str, Any] = response.model_dump(mode="json")
         tutor_turn = ConversationTurnModel(

@@ -2,7 +2,14 @@ import { create } from "zustand";
 
 import type { CefrLevel, TutorMode, TutorResponse } from "../types/tutor";
 
-type ConversationStatus = "idle" | "thinking" | "error";
+type ConversationStatus =
+  | "idle"
+  | "connecting"
+  | "listening"
+  | "transcribing"
+  | "thinking"
+  | "cancelled"
+  | "error";
 
 interface ConversationState {
   mode: TutorMode;
@@ -15,6 +22,9 @@ interface ConversationState {
   setMode: (mode: TutorMode) => void;
   setCefrLevel: (level: CefrLevel) => void;
   setSessionId: (sessionId: string) => void;
+  setStatus: (status: ConversationStatus) => void;
+  startSpeech: () => void;
+  setTranscript: (message: string) => void;
   startRequest: (message: string) => void;
   finishRequest: (response: TutorResponse) => void;
   failRequest: (message: string) => void;
@@ -31,6 +41,10 @@ export const useConversationStore = create<ConversationState>((set) => ({
   setMode: (mode) => set({ mode, sessionId: null }),
   setCefrLevel: (cefrLevel) => set({ cefrLevel }),
   setSessionId: (sessionId) => set({ sessionId }),
+  setStatus: (status) => set({ status }),
+  startSpeech: () =>
+    set({ learnerMessage: "", status: "connecting", response: null, error: null }),
+  setTranscript: (learnerMessage) => set({ learnerMessage, error: null }),
   startRequest: (learnerMessage) =>
     set({ learnerMessage, status: "thinking", response: null, error: null }),
   finishRequest: (response) => set({ response, status: "idle", error: null }),

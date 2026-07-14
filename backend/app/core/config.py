@@ -37,9 +37,23 @@ class Settings(BaseSettings):
     llm_connect_timeout_seconds: float = Field(default=5, gt=0)
     llm_verify_ssl: bool = True
 
+    asr_provider: Literal["faster_whisper", "fake"] = "faster_whisper"
+    asr_model: str = "turbo"
+    asr_device: Literal["cuda", "cpu", "auto"] = "cuda"
+    asr_compute_type: str = "float16"
+    asr_allowed_languages: str = "en,de"
+    asr_timeout_seconds: float = Field(default=60, gt=0)
+
+    vad_provider: Literal["silero", "fake"] = "silero"
+    vad_threshold: float = Field(default=0.55, gt=0, lt=1)
+    vad_min_speech_ms: int = Field(default=250, ge=0, le=10_000)
+    vad_min_silence_ms: int = Field(default=700, ge=100, le=10_000)
+    vad_max_utterance_seconds: float = Field(default=45, gt=0, le=120)
+    audio_idle_timeout_seconds: float = Field(default=15, gt=0, le=120)
+
     frontend_origin: str = "http://localhost:5173"
 
-    @field_validator("llm_host", "llm_model_name")
+    @field_validator("llm_host", "llm_model_name", "asr_model", "asr_compute_type")
     @classmethod
     def must_not_be_blank(cls, value: str) -> str:
         value = value.strip()
@@ -68,6 +82,25 @@ class Settings(BaseSettings):
         if self.llm_base_url:
             return self.llm_base_url
         return f"{self.llm_scheme}://{self.llm_host}:{self.llm_port}"
+
+    @property
+    def allowed_asr_languages(self) -> frozenset[str]:
+        return frozenset(
+            language.strip().lower()
+            for language in self.asr_allowed_languages.split(",")
+            if language.strip()
+        )
+
+    @field_validator("asr_allowed_languages")
+    @classmethod
+    def validate_asr_languages(cls, value: str) -> str:
+        languages = [language.strip().lower() for language in value.split(",")]
+        if not languages or any(not language for language in languages):
+            raise ValueError("ASR_ALLOWED_LANGUAGES must be a comma-separated list")
+        unsupported = set(languages) - {"en", "de"}
+        if unsupported:
+            raise ValueError("ASR_ALLOWED_LANGUAGES currently supports only en and de")
+        return ",".join(dict.fromkeys(languages))
 
 
 @lru_cache

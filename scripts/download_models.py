@@ -1,14 +1,15 @@
-"""Speech model download entry point reserved for later milestones.
+"""Speech model download entry point reserved for the explicit model workflow.
 
-Downloads must always require explicit user confirmation. Milestone 1 does not
-download or manage any model files.
+Normal application startup never downloads or manages model files.
 """
 
 
 def main() -> None:
-    raise SystemExit("Speech model downloads are not implemented until Milestones 3 and 4.")
+    raise SystemExit(
+        "Automatic downloads are disabled. Follow docs/model-setup.md and verify the "
+        "selected model source, license, revision, and checksum explicitly."
+    )
 
 
 if __name__ == "__main__":
     main()
-

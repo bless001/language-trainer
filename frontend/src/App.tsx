@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { SettingsPanel } from "./components/SettingsPanel";
+import { SpeechControls } from "./components/SpeechControls";
 import { TutorResponseCard } from "./components/TutorResponseCard";
 import {
   createSession,
@@ -111,7 +112,7 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <p className="eyebrow">Milestone 2 · Text tutor with local memory</p>
+        <p className="eyebrow">Milestone 3 · Local speech input</p>
         <h2>Learn the German you actually want to use.</h2>
         <p>
           Ask in English or German. Your request stays with the backend and local model server
@@ -168,6 +169,7 @@ export default function App() {
         </aside>
 
         <div className="conversation-column">
+          <SpeechControls />
           <form className="composer" onSubmit={submit}>
             <label htmlFor="message">What would you like to practise?</label>
             <textarea
