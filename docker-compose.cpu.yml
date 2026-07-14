@@ -1,0 +1,6 @@
+services:
+  backend:
+    environment:
+      ASR_DEVICE: cpu
+      ASR_COMPUTE_TYPE: int8
+

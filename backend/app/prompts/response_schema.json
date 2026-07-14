@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["spoken_reply", "german", "corrections", "examples", "vocabulary"],
+  "properties": {
+    "spoken_reply": {"type": "string"},
+    "german": {"type": "string"},
+    "english_explanation": {"type": ["string", "null"]},
+    "corrections": {"type": "array"},
+    "examples": {"type": "array"},
+    "vocabulary": {"type": "array"},
+    "follow_up_question": {"type": ["string", "null"]}
+  }
+}
+
