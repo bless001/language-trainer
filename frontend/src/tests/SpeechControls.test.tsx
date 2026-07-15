@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { useConversationStore } from "../stores/conversationStore";
 import type { SpeechServerEvent } from "../types/speech";
-import type { LearnerSettings, TutorResponse } from "../types/tutor";
+import type { LearnerSettings, RuntimeDiagnostics, TutorResponse } from "../types/tutor";
 
 const settings: LearnerSettings = {
   id: "local-learner",
@@ -29,6 +29,17 @@ const response: TutorResponse = {
   examples: [],
   vocabulary: [],
   follow_up_question: null,
+};
+
+const diagnostics: RuntimeDiagnostics = {
+  offline_mode: true,
+  sample_rate: 16000,
+  providers: {
+    llm: { provider: "fake", model: "test-model", execution: "local" },
+    asr: { provider: "fake", model: "test-asr", execution: "fake" },
+    vad: { provider: "fake", model: "synthetic", execution: "cpu" },
+    tts: { provider: "fake", model: "synthetic", execution: "cpu" },
+  },
 };
 
 class MockWebSocket extends EventTarget {
@@ -115,6 +126,8 @@ class MockAudioContext {
   }
 }
 
+let deviceChangeHandler: (() => void) | undefined;
+
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -130,8 +143,10 @@ describe("speech controls", () => {
   beforeEach(() => {
     MockWebSocket.instances = [];
     MockPlaybackAudio.instances = [];
+    deviceChangeHandler = undefined;
     useConversationStore.setState({
       mode: "conversation",
+      scenario: "doctor",
       cefrLevel: "A2",
       status: "idle",
       learnerMessage: "",
@@ -154,25 +169,30 @@ describe("speech controls", () => {
         getUserMedia: vi.fn().mockResolvedValue({
           getTracks: () => [{ stop: vi.fn() }],
         }),
-        addEventListener: vi.fn(),
+        addEventListener: vi.fn((event: string, handler: () => void) => {
+          if (event === "devicechange") deviceChangeHandler = handler;
+        }),
         removeEventListener: vi.fn(),
       },
     });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation((input: RequestInfo | URL) => {
-        const payload = String(input).endsWith("/sessions")
+        const path = String(input);
+        const payload = path.endsWith("/sessions")
           ? {
               id: "speech-session",
               mode: "conversation",
-              scenario: null,
+              scenario: "doctor",
               started_at: "2026-07-14T10:00:00Z",
               ended_at: null,
             }
-          : settings;
+          : path.endsWith("/diagnostics")
+            ? diagnostics
+            : settings;
         return Promise.resolve(
           new Response(JSON.stringify(payload), {
-            status: String(input).endsWith("/sessions") ? 201 : 200,
+            status: path.endsWith("/sessions") ? 201 : 200,
             headers: { "Content-Type": "application/json" },
           }),
         );
@@ -284,5 +304,101 @@ describe("speech controls", () => {
     expect(
       socket?.sent.some((item) => String(item).includes("cancel_response")),
     ).toBe(true);
+  });
+
+  it("interrupts tutor audio, reuses the socket, and preserves displayed text", async () => {
+    renderApp();
+    const startButton = screen.getByRole("button", { name: "Hold to speak" });
+    Object.defineProperty(startButton, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(startButton, { pointerId: 1 });
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    const socket = MockWebSocket.instances[0];
+
+    act(() => {
+      socket?.emit({ type: "tutor_response", turn_id: "turn-1", payload: response });
+      socket?.emit({ type: "state", state: "speaking" });
+      socket?.emit({
+        type: "audio_start",
+        content_type: "audio/wav",
+        sample_rate: 16000,
+        chunk_index: 0,
+        is_last: true,
+      });
+      socket?.emitBinary(new Uint8Array([82, 73, 70, 70]).buffer);
+      socket?.emit({ type: "audio_end", chunk_index: 0 });
+    });
+    await waitFor(() => expect(MockPlaybackAudio.instances).toHaveLength(1));
+    const interrupt = screen.getByRole("button", { name: "Interrupt and speak" });
+    fireEvent.pointerDown(interrupt, { pointerId: 2 });
+
+    await waitFor(() =>
+      expect(
+        socket?.sent.filter((item) => String(item).includes("start_utterance")),
+      ).toHaveLength(2),
+    );
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(socket?.sent.some((item) => String(item).includes("cancel_response"))).toBe(true);
+    expect(screen.getByText("This is a natural way to ask for an appointment.")).toBeInTheDocument();
+  });
+
+  it("shows non-sensitive development diagnostics after a turn", async () => {
+    renderApp();
+    const button = screen.getByRole("button", { name: "Hold to speak" });
+    Object.defineProperty(button, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(button, { pointerId: 1 });
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+
+    act(() => {
+      MockWebSocket.instances[0]?.emit({
+        type: "diagnostics",
+        sample_rate: 16000,
+        last_language: "de",
+        correlation_id: "turn-123",
+        latencies: {
+          audio_duration_ms: 800,
+          vad_end_detection_ms: 100,
+          asr_latency_ms: 20,
+          llm_first_token_ms: null,
+          llm_total_latency_ms: 35,
+          tts_first_audio_ms: 10,
+          tts_total_latency_ms: 22,
+          end_to_end_latency_ms: 80,
+        },
+      });
+    });
+    fireEvent.click(await screen.findByText("Local diagnostics"));
+    expect(screen.getByText("ASR 20 ms · LLM 35 ms · TTS 22 ms · total 80 ms")).toBeInTheDocument();
+    expect(screen.getByText("de")).toBeInTheDocument();
+  });
+
+  it("stops playback safely when the audio device changes", async () => {
+    renderApp();
+    const button = screen.getByRole("button", { name: "Hold to speak" });
+    Object.defineProperty(button, "setPointerCapture", { value: vi.fn() });
+    fireEvent.pointerDown(button, { pointerId: 1 });
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    const socket = MockWebSocket.instances[0];
+    act(() => {
+      socket?.emit({ type: "state", state: "transcribing" });
+      socket?.emit({ type: "tutor_response", turn_id: "turn-1", payload: response });
+      socket?.emit({
+        type: "audio_start",
+        content_type: "audio/wav",
+        sample_rate: 16000,
+        chunk_index: 0,
+        is_last: true,
+      });
+      socket?.emitBinary(new Uint8Array([82, 73, 70, 70]).buffer);
+      socket?.emit({ type: "audio_end", chunk_index: 0 });
+    });
+    await waitFor(() => expect(MockPlaybackAudio.instances).toHaveLength(1));
+
+    act(() => deviceChangeHandler?.());
+
+    expect(MockPlaybackAudio.instances[0]?.pause).toHaveBeenCalledOnce();
+    expect(
+      screen.getByText(/Audio output changed. Reconnect your headphones/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("This is a natural way to ask for an appointment.")).toBeInTheDocument();
   });
 });

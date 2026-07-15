@@ -87,3 +87,15 @@ class ConversationService:
             if conversation is None:
                 raise HTTPException(status_code=404, detail="Conversation session not found")
             return updates, list(await repository.recent_turns(session_id))
+
+    async def record_tts_first_audio(self, turn_id: str | None, latency_ms: int) -> None:
+        if turn_id is None:
+            return
+        try:
+            async with self.session_factory() as session:
+                await ConversationRepository(session).set_tts_first_audio_latency(
+                    turn_id, latency_ms
+                )
+                await session.commit()
+        except SQLAlchemyError as exc:
+            raise DatabaseFailedError from exc

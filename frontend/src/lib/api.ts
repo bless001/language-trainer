@@ -3,6 +3,7 @@ import type {
   ConversationSession,
   LearnerSettings,
   LearnerSettingsPatch,
+  RuntimeDiagnostics,
   TutorMode,
   TutorRequest,
   TutorResponse,
@@ -47,12 +48,19 @@ export function requestTutor(payload: TutorRequest): Promise<TutorResponse> {
   });
 }
 
-export function createSession(mode: TutorMode): Promise<ConversationSession> {
+export function createSession(
+  mode: TutorMode,
+  scenario?: string | null,
+): Promise<ConversationSession> {
   return apiRequest<ConversationSession>("/api/v1/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode }),
+    body: JSON.stringify({ mode, scenario: scenario || null }),
   });
+}
+
+export function getRuntimeDiagnostics(): Promise<RuntimeDiagnostics> {
+  return apiRequest<RuntimeDiagnostics>("/api/v1/diagnostics");
 }
 
 export function getLearnerSettings(): Promise<LearnerSettings> {

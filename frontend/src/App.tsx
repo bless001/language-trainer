@@ -7,6 +7,7 @@ import { TutorResponseCard } from "./components/TutorResponseCard";
 import {
   createSession,
   getLearnerSettings,
+  getRuntimeDiagnostics,
   requestTutor,
   TutorApiError,
   updateLearnerSettings,
@@ -24,11 +25,24 @@ const modes: Array<{ value: TutorMode; label: string }> = [
 
 const levels: CefrLevel[] = ["A1", "A2", "B1", "B2"];
 
+const scenarios = [
+  { value: "supermarket", label: "At a supermarket" },
+  { value: "doctor", label: "At the doctor" },
+  { value: "new_colleague", label: "Meeting a new colleague" },
+  { value: "landlord", label: "Calling a landlord" },
+  { value: "job_interview", label: "Job interview" },
+  { value: "restaurant", label: "Restaurant" },
+  { value: "parent_teacher", label: "Parent-teacher meeting" },
+  { value: "university", label: "University" },
+  { value: "government_office", label: "Government office" },
+];
+
 export default function App() {
   const [message, setMessage] = useState("");
   const queryClient = useQueryClient();
   const {
     mode,
+    scenario,
     cefrLevel,
     status,
     learnerMessage,
@@ -36,6 +50,7 @@ export default function App() {
     response,
     error,
     setMode,
+    setScenario,
     setCefrLevel,
     setSessionId,
     startRequest,
@@ -46,6 +61,13 @@ export default function App() {
   const settingsQuery = useQuery({
     queryKey: ["learner-settings"],
     queryFn: getLearnerSettings,
+    retry: false,
+  });
+
+  const diagnosticsQuery = useQuery({
+    queryKey: ["runtime-diagnostics"],
+    queryFn: getRuntimeDiagnostics,
+    enabled: import.meta.env.DEV,
     retry: false,
   });
 
@@ -67,7 +89,7 @@ export default function App() {
     mutationFn: async (payload: Parameters<typeof requestTutor>[0]) => {
       let activeSessionId = sessionId;
       if (!activeSessionId) {
-        const session = await createSession(payload.mode);
+        const session = await createSession(payload.mode, payload.scenario);
         activeSessionId = session.id;
         setSessionId(activeSessionId);
       }
@@ -91,6 +113,7 @@ export default function App() {
     mutation.mutate({
       message: cleaned,
       mode,
+      scenario: scenario || undefined,
       cefr_level: cefrLevel,
       preferred_explanation_language: "en",
     });
@@ -112,7 +135,7 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <p className="eyebrow">Milestone 4 · Local speech conversation</p>
+        <p className="eyebrow">Milestone 5 · Resilient conversation practice</p>
         <h2>Learn the German you actually want to use.</h2>
         <p>
           Ask in English or German. Your request stays with the backend and local model server
@@ -136,6 +159,23 @@ export default function App() {
               ))}
             </select>
           </div>
+
+          {mode === "conversation" && (
+            <div className="control-group scenario-control">
+              <label htmlFor="scenario">Conversation scenario</label>
+              <select
+                id="scenario"
+                value={scenario}
+                onChange={(event) => setScenario(event.target.value)}
+              >
+                {scenarios.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <fieldset className="level-picker">
             <legend>CEFR level</legend>
@@ -169,7 +209,10 @@ export default function App() {
         </aside>
 
         <div className="conversation-column">
-          <SpeechControls speakingRate={settingsQuery.data?.preferred_speaking_rate} />
+          <SpeechControls
+            speakingRate={settingsQuery.data?.preferred_speaking_rate}
+            runtimeDiagnostics={diagnosticsQuery.data}
+          />
           <form className="composer" onSubmit={submit}>
             <label htmlFor="message">What would you like to practise?</label>
             <textarea

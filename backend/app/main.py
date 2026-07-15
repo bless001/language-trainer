@@ -2,6 +2,8 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,13 +11,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.conversation import router as conversation_router
+from app.api.diagnostics import router as diagnostics_router
 from app.api.health import router as health_router
 from app.api.sessions import router as sessions_router
 from app.api.settings import router as settings_router
 from app.api.tutor import router as tutor_router
 from app.core.config import Settings, get_settings
 from app.core.errors import DeutschFlowError
-from app.core.logging import configure_logging
+from app.core.logging import bind_correlation_id, configure_logging, reset_correlation_id
 from app.db.session import create_database, initialize_database
 from app.orchestrator.conversation_orchestrator import ConversationOrchestrator
 from app.providers.asr.base import AsrProvider
@@ -43,7 +46,7 @@ def create_app(
     tts_provider: TtsProvider | None = None,
 ) -> FastAPI:
     active_settings = settings or get_settings()
-    configure_logging(active_settings.log_level)
+    configure_logging(active_settings.log_level, active_settings.structured_logging)
     active_model = tutor_model or (
         FakeTutorModel()
         if active_settings.llm_provider == "fake"
@@ -108,6 +111,24 @@ def create_app(
     application.state.conversation_service = ConversationService(
         application.state.orchestrator, session_factory
     )
+
+    @application.middleware("http")
+    async def correlation_middleware(request: Request, call_next: Any) -> Any:
+        supplied = request.headers.get("X-Correlation-ID", "").strip()
+        safe_supplied = (
+            supplied[:64]
+            if supplied and all(character.isalnum() or character in "-_." for character in supplied)
+            else ""
+        )
+        correlation_id = safe_supplied or str(uuid4())
+        token = bind_correlation_id(correlation_id)
+        try:
+            response = await call_next(request)
+            response.headers["X-Correlation-ID"] = correlation_id
+            return response
+        finally:
+            reset_correlation_id(token)
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[active_settings.frontend_origin],
@@ -120,6 +141,7 @@ def create_app(
     application.include_router(sessions_router, prefix="/api/v1")
     application.include_router(tutor_router, prefix="/api/v1")
     application.include_router(conversation_router, prefix="/api/v1")
+    application.include_router(diagnostics_router, prefix="/api/v1")
 
     @application.exception_handler(DeutschFlowError)
     async def deutschflow_error_handler(_request: Request, exc: DeutschFlowError) -> JSONResponse:

@@ -77,3 +77,15 @@ export interface ConversationSession {
   started_at: string;
   ended_at: string | null;
 }
+
+export interface ProviderDiagnostic {
+  provider: string;
+  model: string;
+  execution: string;
+}
+
+export interface RuntimeDiagnostics {
+  offline_mode: boolean;
+  sample_rate: number;
+  providers: Record<string, ProviderDiagnostic>;
+}

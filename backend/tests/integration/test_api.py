@@ -99,6 +99,50 @@ def test_health_and_readiness() -> None:
     assert readiness.json()["components"]["llm"] == "ready"
 
 
+def test_development_diagnostics_are_non_sensitive_and_requests_are_correlated() -> None:
+    settings = isolated_settings()
+    settings.llm_base_url = "http://local-user:local-secret@localhost:8080/v1?token=hidden"
+    app = create_app(settings, FakeTutorModel())
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/diagnostics", headers={"X-Correlation-ID": "local-test-request"}
+        )
+
+    assert response.status_code == 200
+    assert response.headers["X-Correlation-ID"] == "local-test-request"
+    payload = response.json()
+    assert payload["offline_mode"] is True
+    assert payload["sample_rate"] == 16_000
+    assert set(payload["providers"]) == {"llm", "asr", "vad", "tts"}
+    assert "api_key" not in response.text.lower()
+    assert payload["providers"]["llm"]["execution"] == "http://localhost:8080"
+    assert "local-secret" not in response.text
+    assert "hidden" not in response.text
+
+    with TestClient(app) as client:
+        regenerated = client.get(
+            "/api/v1/health", headers={"X-Correlation-ID": "unsafe request id"}
+        )
+
+    assert regenerated.status_code == 200
+    assert regenerated.headers["X-Correlation-ID"] != "unsafe request id"
+
+
+def test_production_diagnostics_are_not_exposed() -> None:
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        database_url="sqlite+aiosqlite:///:memory:",
+    )
+    app = create_app(settings, FakeTutorModel())
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/diagnostics")
+
+    assert response.status_code == 404
+
+
 def test_text_tutor_endpoint_uses_shared_orchestrator() -> None:
     app = create_app(isolated_settings(), FakeTutorModel())
 

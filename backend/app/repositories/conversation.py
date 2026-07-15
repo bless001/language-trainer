@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import ConversationSessionModel, ConversationTurnModel
@@ -74,3 +74,10 @@ class ConversationRepository:
         self.session.add_all((learner_turn, tutor_turn))
         await self.session.flush()
         return learner_turn, tutor_turn
+
+    async def set_tts_first_audio_latency(self, turn_id: str, latency_ms: int) -> None:
+        await self.session.execute(
+            update(ConversationTurnModel)
+            .where(ConversationTurnModel.id == turn_id)
+            .values(latency_tts_first_byte_ms=latency_ms)
+        )

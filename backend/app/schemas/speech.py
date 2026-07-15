@@ -73,8 +73,28 @@ class AudioEndEvent(SpeechMessage):
     chunk_index: int = Field(ge=0)
 
 
+class LatencyMetrics(SpeechMessage):
+    audio_duration_ms: int = Field(ge=0)
+    vad_end_detection_ms: int = Field(ge=0)
+    asr_latency_ms: int = Field(ge=0)
+    llm_first_token_ms: int | None = Field(default=None, ge=0)
+    llm_total_latency_ms: int = Field(ge=0)
+    tts_first_audio_ms: int | None = Field(default=None, ge=0)
+    tts_total_latency_ms: int | None = Field(default=None, ge=0)
+    end_to_end_latency_ms: int = Field(ge=0)
+
+
+class DiagnosticsEvent(SpeechMessage):
+    type: Literal["diagnostics"] = "diagnostics"
+    sample_rate: Literal[16000] = 16000
+    last_language: str
+    correlation_id: str
+    latencies: LatencyMetrics
+
+
 class ErrorEvent(SpeechMessage):
     type: Literal["error"] = "error"
     code: str
     message: str
     recoverable: bool = True
+    correlation_id: str | None = None

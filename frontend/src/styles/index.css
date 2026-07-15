@@ -167,6 +167,10 @@ select:focus-visible {
   letter-spacing: 0.02em;
 }
 
+.scenario-control {
+  margin-top: 18px;
+}
+
 select,
 textarea {
   width: 100%;
@@ -409,6 +413,50 @@ select {
   margin: 14px 0 0;
   color: #6c7974;
   font-size: 0.82rem;
+}
+
+.headphone-note {
+  margin: 8px 0 0;
+  color: #68756f;
+  font-size: 0.76rem;
+}
+
+.diagnostics-panel {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(23, 51, 45, 0.12);
+  color: #52635c;
+  font-size: 0.78rem;
+}
+
+.diagnostics-panel summary {
+  cursor: pointer;
+  color: #274b40;
+  font-weight: 800;
+}
+
+.diagnostics-panel dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+  margin: 14px 0 0;
+}
+
+.diagnostics-panel dl > div {
+  min-width: 0;
+}
+
+.diagnostics-panel dt {
+  color: #78837e;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.diagnostics-panel dd {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .composer {

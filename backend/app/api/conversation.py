@@ -4,12 +4,18 @@ import logging
 from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, cast
+from uuid import uuid4
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.core.errors import DeutschFlowError
+from app.core.logging import (
+    bind_correlation_id,
+    current_correlation_id,
+    reset_correlation_id,
+)
 from app.db.session import SessionFactory
 from app.domain.tutor_response import TutorLevel, TutorMode, TutorRequest
 from app.providers.asr.base import AsrProvider
@@ -19,7 +25,9 @@ from app.repositories.conversation import ConversationRepository
 from app.schemas.speech import (
     AudioEndEvent,
     AudioStartEvent,
+    DiagnosticsEvent,
     ErrorEvent,
+    LatencyMetrics,
     StartUtterance,
     StateEvent,
     TranscriptFinalEvent,
@@ -73,8 +81,17 @@ async def _send_error(
     code: str,
     message: str,
 ) -> None:
+    logger.warning("speech_error", extra={"event": "speech_error", "error_code": code})
     await _send(websocket, StateEvent(state="error"), lock)
-    await _send(websocket, ErrorEvent(code=code, message=message), lock)
+    await _send(
+        websocket,
+        ErrorEvent(
+            code=code,
+            message=message,
+            correlation_id=current_correlation_id(),
+        ),
+        lock,
+    )
     await _send(websocket, StateEvent(state="idle"), lock)
 
 
@@ -90,6 +107,7 @@ async def _process_utterance(
     tts_provider: TtsProvider,
     conversation_service: ConversationService,
 ) -> None:
+    turn_started = perf_counter()
     try:
         if not utterance.has_speech:
             await _send_error(
@@ -154,9 +172,28 @@ async def _process_utterance(
         )
         sentences = split_tts_sentences(select_german_tts_text(result.response))
         if not sentences:
+            metrics = LatencyMetrics(
+                audio_duration_ms=round(utterance.duration_seconds * 1000),
+                vad_end_detection_ms=round(utterance.silence_after_speech_ms),
+                asr_latency_ms=asr_latency_ms,
+                llm_first_token_ms=result.llm_latency_ms,
+                llm_total_latency_ms=result.llm_latency_ms,
+                end_to_end_latency_ms=round((perf_counter() - turn_started) * 1000),
+            )
+            await _send(
+                websocket,
+                DiagnosticsEvent(
+                    last_language=transcription.language,
+                    correlation_id=current_correlation_id(),
+                    latencies=metrics,
+                ),
+                lock,
+            )
             await _send(websocket, StateEvent(state="idle"), lock)
             return
         await _send(websocket, StateEvent(state="synthesizing"), lock)
+        tts_started = perf_counter()
+        tts_first_audio_ms: int | None = None
         try:
             for index, sentence in enumerate(sentences):
                 audio = await asyncio.wait_for(
@@ -177,6 +214,11 @@ async def _process_utterance(
                     audio.data,
                     settings.tts_binary_chunk_size,
                 )
+                if tts_first_audio_ms is None:
+                    tts_first_audio_ms = round((perf_counter() - tts_started) * 1000)
+                    await conversation_service.record_tts_first_audio(
+                        result.turn_id, tts_first_audio_ms
+                    )
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -188,6 +230,26 @@ async def _process_utterance(
                 "The German reply is ready, but its audio could not be generated.",
             )
             return
+        metrics = LatencyMetrics(
+            audio_duration_ms=round(utterance.duration_seconds * 1000),
+            vad_end_detection_ms=round(utterance.silence_after_speech_ms),
+            asr_latency_ms=asr_latency_ms,
+            llm_first_token_ms=result.llm_latency_ms,
+            llm_total_latency_ms=result.llm_latency_ms,
+            tts_first_audio_ms=tts_first_audio_ms,
+            tts_total_latency_ms=round((perf_counter() - tts_started) * 1000),
+            end_to_end_latency_ms=round((perf_counter() - turn_started) * 1000),
+        )
+        logger.info("turn_metrics", extra={"event": "turn_metrics", **metrics.model_dump()})
+        await _send(
+            websocket,
+            DiagnosticsEvent(
+                last_language=transcription.language,
+                correlation_id=current_correlation_id(),
+                latencies=metrics,
+            ),
+            lock,
+        )
         await _send(websocket, StateEvent(state="idle"), lock)
     except asyncio.CancelledError:
         raise
@@ -233,6 +295,7 @@ async def conversation(websocket: WebSocket, session_id: str) -> None:
     utterance: UtteranceBuffer | None = None
     language_hint: str | None = None
     response_task: asyncio.Task[None] | None = None
+    correlation_token = bind_correlation_id(str(uuid4()))
 
     await websocket.accept()
     await _send(websocket, StateEvent(state="idle"), send_lock)
@@ -323,13 +386,9 @@ async def conversation(websocket: WebSocket, session_id: str) -> None:
                 if event_type == "start_utterance":
                     start = StartUtterance.model_validate(payload)
                     if response_task is not None and not response_task.done():
-                        await _send_error(
-                            websocket,
-                            send_lock,
-                            "RESPONSE_IN_PROGRESS",
-                            "Please cancel the current response before speaking again.",
-                        )
-                        continue
+                        response_task.cancel()
+                        await asyncio.gather(response_task, return_exceptions=True)
+                        await _send(websocket, StateEvent(state="cancelled"), send_lock)
                     await vad_provider.reset()
                     utterance = UtteranceBuffer(settings, vad_provider)
                     language_hint = start.language_hint
@@ -397,3 +456,4 @@ async def conversation(websocket: WebSocket, session_id: str) -> None:
             response_task.cancel()
             await asyncio.gather(response_task, return_exceptions=True)
         await vad_provider.reset()
+        reset_correlation_id(correlation_token)

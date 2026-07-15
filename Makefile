@@ -47,4 +47,5 @@ docker-down:
 	docker compose down
 
 offline-smoke-test:
+	cd frontend && npm run build
 	cd backend && uv run python ../scripts/smoke_test.py

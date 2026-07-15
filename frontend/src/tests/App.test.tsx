@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
 import { useConversationStore } from "../stores/conversationStore";
-import type { ConversationSession, LearnerSettings, TutorResponse } from "../types/tutor";
+import type {
+  ConversationSession,
+  LearnerSettings,
+  RuntimeDiagnostics,
+  TutorResponse,
+} from "../types/tutor";
 
 const tutorResponse: TutorResponse = {
   spoken_reply: "Auf Deutsch sagt man: Ich wohne seit zwei Jahren hier.",
@@ -44,6 +49,15 @@ const conversationSession: ConversationSession = {
   ended_at: null,
 };
 
+const diagnostics: RuntimeDiagnostics = {
+  offline_mode: true,
+  sample_rate: 16000,
+  providers: {
+    llm: { provider: "fake", model: "test-model", execution: "local" },
+    asr: { provider: "fake", model: "test-asr", execution: "fake" },
+  },
+};
+
 function successfulFetchMock() {
   return vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
@@ -54,6 +68,8 @@ function successfulFetchMock() {
         init?.method === "PATCH"
           ? { ...learnerSettings, ...JSON.parse(init.body as string) }
           : learnerSettings;
+    } else if (path === "/api/v1/diagnostics") {
+      payload = diagnostics;
     } else if (path === "/api/v1/sessions") {
       payload = conversationSession;
       status = 201;
@@ -82,6 +98,7 @@ describe("App", () => {
   beforeEach(() => {
     useConversationStore.setState({
       mode: "ask_tutor",
+      scenario: "",
       cefrLevel: "A2",
       status: "idle",
       learnerMessage: "",
@@ -166,5 +183,33 @@ describe("App", () => {
     expect(await screen.findByText("The tutor is not available yet.")).toBeInTheDocument();
     expect(screen.getAllByText(/The local tutor service could not be reached/)).toHaveLength(2);
     expect(screen.getByLabelText("What would you like to practise?")).not.toBeDisabled();
+  });
+
+  it("creates conversation practice with the selected scenario", async () => {
+    const user = userEvent.setup();
+    const fetchMock = successfulFetchMock();
+    vi.stubGlobal("fetch", fetchMock);
+    renderApp();
+
+    await user.selectOptions(screen.getByLabelText("Learning mode"), "conversation");
+    await user.selectOptions(screen.getByLabelText("Conversation scenario"), "doctor");
+    await user.type(screen.getByLabelText("What would you like to practise?"), "Guten Tag");
+    await user.click(screen.getByRole("button", { name: "Ask tutor" }));
+    await screen.findByText("Ich wohne seit zwei Jahren hier.");
+
+    const sessionCall = fetchMock.mock.calls.find(
+      ([path]) => path === "/api/v1/sessions",
+    );
+    expect(JSON.parse(sessionCall?.[1]?.body as string)).toEqual({
+      mode: "conversation",
+      scenario: "doctor",
+    });
+    const tutorCall = fetchMock.mock.calls.find(
+      ([path]) => path === "/api/v1/tutor/respond",
+    );
+    expect(JSON.parse(tutorCall?.[1]?.body as string)).toMatchObject({
+      mode: "conversation",
+      scenario: "doctor",
+    });
   });
 });

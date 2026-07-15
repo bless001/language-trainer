@@ -67,7 +67,9 @@ def start(websocket: WebSocketTestSession, language_hint: str | None = None) -> 
     )
 
 
-def expect_audio_reply(websocket: WebSocketTestSession, sentence_count: int = 3) -> None:
+def expect_audio_reply(
+    websocket: WebSocketTestSession, sentence_count: int = 3
+) -> dict[str, object]:
     assert event(websocket)["state"] == "synthesizing"
     assert event(websocket)["state"] == "speaking"
     for index in range(sentence_count):
@@ -77,7 +79,13 @@ def expect_audio_reply(websocket: WebSocketTestSession, sentence_count: int = 3)
         assert audio_start["chunk_index"] == index
         assert websocket.receive_bytes().startswith(b"RIFF")
         assert event(websocket) == {"type": "audio_end", "chunk_index": index}
+    diagnostics = event(websocket)
+    assert diagnostics["type"] == "diagnostics"
+    assert diagnostics["sample_rate"] == 16_000
+    assert diagnostics["last_language"] in {"en", "de"}
+    assert isinstance(diagnostics["correlation_id"], str)
     assert event(websocket)["state"] == "idle"
+    return diagnostics
 
 
 def test_push_to_talk_orders_transcript_tutor_response_and_persists_language() -> None:
@@ -109,12 +117,16 @@ def test_push_to_talk_orders_transcript_tutor_response_and_persists_language() -
         payload = response["payload"]
         assert isinstance(payload, dict)
         assert payload["german"] == "Ich wohne seit zwei Jahren hier."
-        expect_audio_reply(websocket)
+        diagnostics = expect_audio_reply(websocket)
+        latencies = diagnostics["latencies"]
+        assert isinstance(latencies, dict)
+        assert latencies["end_to_end_latency_ms"] >= 0
 
         turns = client.get(f"/api/v1/sessions/{session_id}/turns").json()
         assert turns[0]["input_language"] == "de"
         assert turns[0]["transcript"] == "Wie kann ich einen Termin machen?"
         assert turns[0]["latency_asr_ms"] is not None
+        assert turns[1]["latency_tts_first_byte_ms"] is not None
 
 
 def test_silence_returns_recoverable_no_speech_error() -> None:
@@ -129,6 +141,7 @@ def test_silence_returns_recoverable_no_speech_error() -> None:
         error = event(websocket)
         assert error["code"] == "NO_SPEECH_DETECTED"
         assert error["recoverable"] is True
+        assert isinstance(error["correlation_id"], str)
         assert event(websocket)["state"] == "idle"
 
 
@@ -226,6 +239,24 @@ def test_cancel_response_interrupts_active_synthesis() -> None:
         websocket.send_json({"type": "cancel_response"})
         assert event(websocket)["state"] == "cancelled"
         assert event(websocket)["state"] == "idle"
+
+
+def test_starting_a_new_utterance_barges_in_on_active_synthesis() -> None:
+    with speech_socket(tts=SlowTtsProvider()) as (_, websocket, _session_id):
+        event(websocket)
+        start(websocket)
+        event(websocket)
+        websocket.send_bytes(pcm16_sine(64))
+        websocket.send_json({"type": "end_utterance"})
+        assert event(websocket)["state"] == "transcribing"
+        assert event(websocket)["type"] == "transcript_final"
+        assert event(websocket)["state"] == "thinking"
+        assert event(websocket)["type"] == "tutor_response"
+        assert event(websocket)["state"] == "synthesizing"
+
+        start(websocket, "en")
+        assert event(websocket)["state"] == "cancelled"
+        assert event(websocket)["state"] == "listening"
 
 
 def test_speaking_rate_and_german_text_are_sent_to_tts() -> None:

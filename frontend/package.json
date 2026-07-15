@@ -9,7 +9,7 @@
     "test": "vitest",
     "lint": "eslint .",
     "typecheck": "tsc -b --pretty false",
-    "e2e": "echo Playwright coverage begins in the speech and offline milestones"
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.81.0",
@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.29.0",
+    "@playwright/test": "^1.61.1",
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.0",
@@ -38,4 +39,3 @@
     "vitest": "^3.2.0"
   }
 }
-

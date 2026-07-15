@@ -22,10 +22,11 @@ server  state(speaking)
 server  audio_start
 server  binary WAV frames
 server  audio_end
+server  diagnostics
 server  state(idle)
 ```
 
-With automatic end-of-speech, the client omits `end_utterance`; the server advances when VAD has observed the configured minimum speech followed by the configured silence. Only one utterance or response may be active on a connection.
+With automatic end-of-speech, the client omits `end_utterance`; the server advances when VAD has observed the configured minimum speech followed by the configured silence. Only one utterance or response may be active on a connection. If `start_utterance` arrives while a response is active, the server cancels that response, emits `state: cancelled`, and immediately starts the new listening turn on the same connection. The browser stops its current playback before sending that event and preserves text already displayed.
 
 ## Client events
 
@@ -47,7 +48,7 @@ Session options apply to subsequent tutor generation:
 {"type":"update_session","mode":"conversation","scenario":"doctor","cefr_level":"B1","speaking_rate":0.92}
 ```
 
-`cancel_response` cancels active transcription, tutor generation, or TTS delivery and produces `state: cancelled`, then `state: idle`:
+`cancel_response` cancels active transcription, tutor generation, or TTS delivery and produces `state: cancelled`, then `state: idle`. Starting a new utterance while a response is active performs the same cancellation but proceeds directly to `state: listening` for barge-in:
 
 ```json
 {"type":"cancel_response"}
@@ -81,13 +82,23 @@ One or more binary WAV frames follow, then:
 
 Clients must concatenate only the binary frames between the matching `audio_start` and `audio_end`. `chunk_index` is zero-based and `is_last` identifies the final sentence. The browser may cache the latest completed reply in memory for Replay, but must revoke object URLs and clear queued audio on Stop, a new reply, or teardown.
 
+After the last audio chunk, the server reports turn timing without transcript content:
+
+```json
+{"type":"diagnostics","sample_rate":16000,"last_language":"de","correlation_id":"uuid","latencies":{"audio_duration_ms":1840,"vad_end_detection_ms":122,"asr_latency_ms":410,"llm_first_token_ms":730,"llm_total_latency_ms":730,"tts_first_audio_ms":210,"tts_total_latency_ms":455,"end_to_end_latency_ms":1960}}
+```
+
+The current non-streaming LLM adapter cannot observe an earlier token boundary, so `llm_first_token_ms` equals `llm_total_latency_ms`. These fields are local operational measurements and are not uploaded.
+
 Errors are preceded by `state: error` and followed by `state: idle`, so the connection can normally be reused:
 
 ```json
-{"type":"error","code":"NO_SPEECH_DETECTED","message":"I could not understand the audio. Please try again.","recoverable":true}
+{"type":"error","code":"NO_SPEECH_DETECTED","message":"I could not understand the audio. Please try again.","recoverable":true,"correlation_id":"uuid"}
 ```
 
 Current speech error codes are `INVALID_EVENT`, `AUDIO_FORMAT_UNSUPPORTED`, `RESPONSE_IN_PROGRESS`, `UTTERANCE_TOO_LONG`, `NO_SPEECH_DETECTED`, `ASR_FAILED`, and `TTS_FAILED`.
+
+The correlation ID connects a UI error to local structured logs without including learner transcript or audio data. HTTP clients receive the same identifier in `X-Correlation-ID`; unsafe or oversized client-supplied identifiers are replaced.
 
 ## Limits and timeouts
 

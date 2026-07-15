@@ -19,8 +19,9 @@ Status key:
 - [x] Implement Milestone 2: persistence and learner settings.
 - [x] Implement Milestone 3: speech input.
 - [x] Implement Milestone 4: speech output.
+- [x] Implement Milestone 5: conversational polish.
 
-Current repository status on 2026-07-14: Milestones 1 through 4 are implemented and verified. Milestone 5 conversational polish is next.
+Current repository status on 2026-07-14: Milestones 1 through 5 are implemented and verified. Milestone 6 learning memory is next.
 
 ## Decisions before implementation
 
@@ -223,20 +224,42 @@ Incomplete or deferred:
 
 Goal: the application feels like a usable, resilient, private local language trainer.
 
-- [ ] Implement the five specified learning modes and conversation scenarios.
-- [ ] Add automatic turn completion.
-- [ ] Implement immediate browser playback stop and backend cancellation for barge-in.
-- [ ] Preserve already displayed text when a response is cancelled.
-- [ ] Complete stable error-code mapping and nontechnical UI messages.
-- [ ] Add correlation IDs and local structured logging with transcript redaction controls.
-- [ ] Record ASR, VAD, LLM, TTS, and end-to-end latency metrics.
-- [ ] Add a development-only diagnostics panel without sensitive data.
-- [ ] Handle microphone, device-change, WebSocket, AudioWorklet, echo, and headphone failure cases.
-- [ ] Verify all runtime assets are local and normal startup performs no model downloads.
-- [ ] Add offline Playwright coverage and an offline smoke-test command.
-- [ ] Test barge-in, recovery, mode behavior, and all major state transitions.
+- [x] Implement the five specified learning modes and conversation scenarios.
+- [x] Add automatic turn completion.
+- [x] Implement immediate browser playback stop and backend cancellation for barge-in.
+- [x] Preserve already displayed text when a response is cancelled.
+- [x] Complete stable error-code mapping and nontechnical UI messages.
+- [x] Add correlation IDs and local structured logging with transcript redaction controls.
+- [x] Record ASR, VAD, LLM, TTS, and end-to-end latency metrics.
+- [x] Add a development-only diagnostics panel without sensitive data.
+- [x] Handle microphone, device-change, WebSocket, AudioWorklet, echo, and headphone failure cases.
+- [x] Verify all runtime assets are local and normal startup performs no model downloads.
+- [x] Add offline Playwright coverage and an offline smoke-test command.
+- [x] Test barge-in, recovery, mode behavior, and all major state transitions.
 
-Milestone 5 completion gate: core conversations remain usable through cancellation, recoverable failures, and offline operation.
+Milestone 5 completion gate: **Passed on 2026-07-14.** Core conversations remain usable through cancellation, recoverable failures, and offline operation.
+
+### Milestone 5 execution record
+
+Completed and verified:
+
+- Added mode-specific tutor guidance for all five learning modes and nine selectable everyday conversation scenarios.
+- Added same-socket barge-in: browser playback stops immediately, the backend response is cancelled, the new utterance begins, and already displayed text remains visible.
+- Completed automatic VAD turn completion, recoverable error mapping, device-change handling, WebSocket and AudioWorklet recovery, and practical echo/headphone guidance.
+- Added correlation IDs, local JSON logging without transcript content, persisted latency fields, per-turn diagnostics events, and a development-only diagnostics endpoint and panel without secrets.
+- Added an offline smoke command that blocks non-loopback sockets and verifies readiness, session, tutor, and local built-asset flows.
+- Added Playwright coverage for fully local page loading and a recoverable text fallback when the local backend is unavailable.
+- Backend formatting, Ruff linting, strict mypy checks, and all 47 default tests pass; the opt-in real-Piper test remains skipped without a local voice.
+- Frontend ESLint, strict TypeScript checks, all 13 component tests, both Playwright offline tests, and the production build pass.
+- Base and CPU Docker Compose configurations parse successfully.
+- A local in-app browser pass verified the Milestone 5 layout, all nine scenarios, non-sensitive diagnostics, and an error-free console.
+
+Incomplete or deferred:
+
+- No Milestone 5 implementation item remains incomplete.
+- Real microphone, Faster-Whisper, Piper, GPU/CPU timing, acoustic echo, and physical headphone behavior remain environment validation requiring the corresponding local models, devices, and browser microphone permission.
+- The real `llama-server` endpoint remains configurable at `http://localhost:8080`; deterministic fake-provider and offline flows were used for the Milestone 5 completion gate.
+- The upstream FastAPI test client still emits its non-failing HTTP transport deprecation warning.
 
 ## Milestone 6: Learning memory
 

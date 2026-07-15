@@ -1,4 +1,6 @@
-from app.domain.tutor_response import TutorRequest
+import pytest
+
+from app.domain.tutor_response import TutorMode, TutorRequest
 from app.services.prompt_builder import build_messages
 
 
@@ -36,3 +38,19 @@ def test_prompt_keeps_only_ten_most_recent_turns() -> None:
     assert "turn-1" not in recent_contents
     assert messages[1]["content"] == "turn-2"
     assert messages[-2]["content"] == "turn-11"
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("ask_tutor", "Answer the learner's German-language question directly"),
+        ("how_do_i_say", "most natural German expression first"),
+        ("correct_german", "show the corrected German"),
+        ("conversation", "Stay in character"),
+        ("vocabulary", "one common collocation"),
+    ],
+)
+def test_each_mode_adds_specific_tutor_behavior(mode: TutorMode, expected: str) -> None:
+    messages = build_messages(TutorRequest(message="Bitte hilf mir.", mode=mode, scenario="doctor"))
+    assert expected in messages[-1]["content"]
+    assert '"scenario": "doctor"' in messages[-1]["content"]
