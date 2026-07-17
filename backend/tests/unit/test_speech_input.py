@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import pytest
 
 from app.core.config import Settings
 from app.providers.asr.fake import FakeAsrProvider
+from app.providers.asr.faster_whisper import FasterWhisperAsrProvider
 from app.providers.vad.fake import FakeVadProvider
 from app.services.speech_input import UtteranceBuffer, UtteranceTooLongError
 from tests.fixtures.audio import pcm16_silence, pcm16_sine
@@ -45,3 +48,28 @@ async def test_fake_asr_preserves_language_hint_and_timestamps() -> None:
     assert result.language_probability == 0.99
     assert result.segments[0].end_seconds == pytest.approx(0.32)
     assert provider.last_language_hint == "de"
+
+
+@pytest.mark.asyncio
+async def test_cuda_asr_readiness_reports_missing_windows_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.providers.asr.faster_whisper.sys.platform", "win32")
+    monkeypatch.setattr(
+        "app.providers.asr.faster_whisper.ctypes.WinDLL",
+        lambda _library: (_ for _ in ()).throw(OSError()),
+    )
+    provider = FasterWhisperAsrProvider(
+        Settings(
+            _env_file=None,
+            asr_model=str(tmp_path),
+            asr_device="cuda",
+            asr_compute_type="float16",
+        )
+    )
+
+    readiness = await provider.check_readiness()
+
+    assert not readiness.ready
+    assert readiness.detail is not None
+    assert "cublas64_12.dll" in readiness.detail

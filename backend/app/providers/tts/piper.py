@@ -26,6 +26,16 @@ class PiperTtsProvider(TtsProvider):
                 ready=False,
                 detail="Install the local speech extras with `make setup-speech`.",
             )
+        if self.settings.tts_use_cuda:
+            onnxruntime = importlib.import_module("onnxruntime")
+            if "CUDAExecutionProvider" not in onnxruntime.get_available_providers():
+                return ProviderReadiness(
+                    ready=False,
+                    detail=(
+                        "TTS_USE_CUDA=true requires an ONNX Runtime build with "
+                        "CUDAExecutionProvider; use CPU or install the matching local CUDA runtime."
+                    ),
+                )
         error = await asyncio.to_thread(
             validate_model_files,
             Path(self.settings.tts_model_path),

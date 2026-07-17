@@ -249,7 +249,7 @@ Completed and verified:
 - Added correlation IDs, local JSON logging without transcript content, persisted latency fields, per-turn diagnostics events, and a development-only diagnostics endpoint and panel without secrets.
 - Added an offline smoke command that blocks non-loopback sockets and verifies readiness, session, tutor, and local built-asset flows.
 - Added Playwright coverage for fully local page loading and a recoverable text fallback when the local backend is unavailable.
-- Backend formatting, Ruff linting, strict mypy checks, and all 47 default tests pass; the opt-in real-Piper test remains skipped without a local voice.
+- Backend formatting, Ruff linting, strict mypy checks, and all 49 default tests pass; the real-Piper test remains opt-in.
 - Frontend ESLint, strict TypeScript checks, all 13 component tests, both Playwright offline tests, and the production build pass.
 - Base and CPU Docker Compose configurations parse successfully.
 - A local in-app browser pass verified the Milestone 5 layout, all nine scenarios, non-sensitive diagnostics, and an error-free console.
@@ -257,9 +257,31 @@ Completed and verified:
 Incomplete or deferred:
 
 - No Milestone 5 implementation item remains incomplete.
-- Real microphone, Faster-Whisper, Piper, GPU/CPU timing, acoustic echo, and physical headphone behavior remain environment validation requiring the corresponding local models, devices, and browser microphone permission.
-- The real `llama-server` endpoint remains configurable at `http://localhost:8080`; deterministic fake-provider and offline flows were used for the Milestone 5 completion gate.
 - The upstream FastAPI test client still emits its non-failing HTTP transport deprecation warning.
+
+### Real-provider environment validation on 2026-07-16
+
+Completed and verified:
+
+- [x] Installed the locked Faster-Whisper, Silero VAD, and Piper speech runtime.
+- [x] Downloaded the MIT-licensed `dropbox-dash/faster-whisper-large-v3-turbo` CTranslate2 model at revision `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf`. Its `model.bin` SHA-256 is `e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da`.
+- [x] Downloaded the MIT-licensed `de_DE-thorsten-high` Piper voice; its model card identifies the training dataset as CC0. Model SHA-256 is `9df1c43c61149ef9b39e618e2b861fbe41e1fcea9390b2dac62e8761573ea4f1`, and config SHA-256 is `6de734444e4c3f9e33b7ebe2746dbc19b71e85f613e79c65acf623200b99a76a`.
+- [x] `make models-check` reports the CPU speech profile ready, and the opt-in real-Piper integration test passes.
+- [x] The actual `llama-server` returned its model list and the exact `LLAMA_SERVER_OK` completion in 13.44 seconds through `127.0.0.1:8080`.
+- [x] A complete backend tutor request through the real Qwen server returned a validated German learning response in 40.27 seconds.
+- [x] Piper CPU timing for a 4.13-second German sentence: 6.45 seconds cold and 2.14 seconds warm.
+- [x] Faster-Whisper turbo CPU/int8 timing for a 3.87-second Piper-generated German sample: 19.91 seconds cold and 10.15 seconds warm, with German detected at probability 1.0.
+- [x] Added explicit readiness failures for missing Windows CUDA ASR libraries and a missing Piper `CUDAExecutionProvider`, preventing silent CPU fallback from being reported as GPU execution.
+- [x] Added a configurable Vite backend proxy target for local port conflicts.
+
+Blocked or awaiting physical confirmation:
+
+- [!] `http://localhost:8080` reaches a separate Weaviate service through WSL/Docker over IPv6 on this machine. The real `llama-server` is reachable at `http://127.0.0.1:8080`; resolving the shared-port conflict is an external machine configuration task.
+- [!] The running server hosts `Qwen3-Coder-30B-A3B-Instruct-UD-IQ3_XXS.gguf`, not the product specification's Qwen3 Instruct tutor model. Protocol and structured-response integration pass, but tutor-quality evaluation still requires the intended model.
+- [!] Faster-Whisper GPU/float16 cannot start because `cublas64_12.dll` and the CUDA 12/cuDNN 9 runtime are not installed. The RTX 4060 Ti and NVIDIA driver are detected.
+- [!] Piper GPU timing is not valid with the installed CPU-only ONNX Runtime. Its attempted CUDA run warned that `CUDAExecutionProvider` was unavailable and fell back to CPU; readiness now exposes this correctly.
+- [!] Windows reports a Logitech C920 microphone and ASUS noise-cancelling microphone, but the browser still requires the user to accept its microphone prompt and speak a sample.
+- [!] No active endpoint explicitly identifies itself as headphones. Physical headphone playback and acoustic echo behavior require the user to listen to the generated reply and confirm whether tutor audio is re-captured.
 
 ## Milestone 6: Learning memory
 

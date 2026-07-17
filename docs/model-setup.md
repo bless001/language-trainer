@@ -53,7 +53,7 @@ ASR_DEVICE=cpu
 ASR_COMPUTE_TYPE=int8
 ```
 
-The CUDA runtime and driver must be compatible with the installed CTranslate2 build. CPU mode is the documented fallback and can also be selected with `docker compose -f docker-compose.yml -f docker-compose.cpu.yml up --build`.
+The CUDA runtime and driver must be compatible with the installed CTranslate2 build. On Windows, CUDA ASR readiness checks for the CUDA 12 cuBLAS and cuDNN 9 runtime libraries before claiming that the provider is ready. CPU mode is the documented fallback and can also be selected with `docker compose -f docker-compose.yml -f docker-compose.cpu.yml up --build`.
 
 ## Silero VAD
 
@@ -83,7 +83,7 @@ TTS_CONFIG_SHA256=<64 hexadecimal characters>
 TTS_USE_CUDA=false
 ```
 
-Run `make models-check` before startup. Piper remains unavailable in `/api/v1/readiness` when its package, model, valid JSON configuration, or configured checksum is missing. Set `TTS_USE_CUDA=true` only when the installed Piper/ONNX Runtime build and local CUDA runtime support it; CPU remains the default.
+Run `make models-check` before startup. Piper remains unavailable in `/api/v1/readiness` when its package, model, valid JSON configuration, configured checksum, or requested CUDA execution provider is missing. Set `TTS_USE_CUDA=true` only when `onnxruntime.get_available_providers()` includes `CUDAExecutionProvider`; CPU remains the default.
 
 To exercise the downloaded voice outside the normal fake-provider suite:
 
@@ -94,6 +94,17 @@ uv run --extra speech pytest -m real_model tests/integration/test_piper_real_mod
 ```
 
 Generated WAV data is held in memory. The backend discards each sentence buffer after WebSocket delivery, and the browser retains only the latest reply for Replay until a new reply or page teardown. No generated speech file is placed in the database or filesystem.
+
+## Local development port overrides
+
+The Vite development proxy targets `http://127.0.0.1:8000` by default. If another local service owns that port, start the frontend with an explicit target:
+
+```powershell
+$env:BACKEND_PROXY_TARGET="http://127.0.0.1:8010"
+npm --prefix frontend run dev
+```
+
+This setting changes only the local development proxy. Production deployment continues to use same-origin `/api` and WebSocket paths.
 
 ## Licenses and integrity
 

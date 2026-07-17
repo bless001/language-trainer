@@ -3,11 +3,14 @@ import io
 import json
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from app.core.config import Settings
 from app.domain.tutor_response import TutorResponse
 from app.providers.tts.fake import FakeTtsProvider
+from app.providers.tts.piper import PiperTtsProvider
 from app.services.model_integrity import sha256_file, validate_model_files
 from app.services.tts_text import select_german_tts_text, split_tts_sentences
 
@@ -77,3 +80,31 @@ def test_model_integrity_validates_json_and_checksums(tmp_path: Path) -> None:
         is None
     )
     assert "checksum does not match" in (validate_model_files(model, config, "0" * 64) or "")
+
+
+@pytest.mark.asyncio
+async def test_piper_cuda_readiness_rejects_cpu_only_onnxruntime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = tmp_path / "voice.onnx"
+    config = tmp_path / "voice.onnx.json"
+    model.write_bytes(b"local model")
+    config.write_text(json.dumps({"audio": {"sample_rate": 22050}}), encoding="utf-8")
+    monkeypatch.setattr(
+        "app.providers.tts.piper.importlib.import_module",
+        lambda _name: SimpleNamespace(get_available_providers=lambda: ["CPUExecutionProvider"]),
+    )
+    provider = PiperTtsProvider(
+        Settings(
+            _env_file=None,
+            tts_use_cuda=True,
+            tts_model_path=str(model),
+            tts_config_path=str(config),
+        )
+    )
+
+    readiness = await provider.check_readiness()
+
+    assert not readiness.ready
+    assert readiness.detail is not None
+    assert "CUDAExecutionProvider" in readiness.detail

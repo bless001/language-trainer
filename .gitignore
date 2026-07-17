@@ -24,6 +24,7 @@ tmp/
 
 models/*
 !models/.gitkeep
+backend/models/
 *.gguf
 *.onnx
 *.bin

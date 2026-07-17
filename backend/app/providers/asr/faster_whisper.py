@@ -1,7 +1,9 @@
 import asyncio
+import ctypes
 import importlib
 import importlib.util
 import os
+import sys
 from typing import Any
 
 import numpy as np
@@ -26,6 +28,21 @@ class FasterWhisperAsrProvider(AsrProvider):
                 detail="Install the local speech extras with `make setup-speech`.",
             )
         if await asyncio.to_thread(os.path.isdir, self.settings.asr_model):
+            if self.settings.asr_device == "cuda" and sys.platform == "win32":
+                missing = []
+                for library in ("cublas64_12.dll", "cudnn64_9.dll"):
+                    try:
+                        ctypes.WinDLL(library)
+                    except OSError:
+                        missing.append(library)
+                if missing:
+                    return ProviderReadiness(
+                        ready=False,
+                        detail=(
+                            "CUDA speech recognition requires the CUDA 12 and cuDNN 9 "
+                            f"runtime libraries. Missing: {', '.join(missing)}."
+                        ),
+                    )
             return ProviderReadiness(ready=True)
         if self.settings.offline_mode:
             return ProviderReadiness(
